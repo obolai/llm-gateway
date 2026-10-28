@@ -26,13 +26,21 @@ default `GLM_BASE_URL` = https://api.z.ai/api/anthropic) plus gateway live logs.
 ## Turn 2 cache behavior
 
 - Identical prefix with `cache_control: {"type": "ephemeral"}` on the system
-  block: turn 2 `input_tokens` unchanged (24), `cache_read_input_tokens` 0 →
-  **no observable prompt-cache hit via usage fields**.
-- Conclusion for the cache-hit e2e gating test: it cannot be proven on GLM via
-  `cache_read_input_tokens > 0`. The gating test must assert golden-bytes
-  byte-fidelity (provider-agnostic) and run any cache-read assertion only
-  against a provider that reports cache reads. The spec's Open-risks section
-  anticipated exactly this.
+  block: turn 2 `input_tokens` unchanged (24), `cache_read_input_tokens` 0.
+- **The probe could not have shown a cache hit**: its prefix (~24 tokens) is
+  far below any provider's minimum cacheable prefix (Anthropic requires
+  >=1024 tokens before a breakpoint can hit; z.ai's caching follows the same
+  shape). The 0 is expected at this size, NOT evidence that GLM lacks prompt
+  caching — the `cache_read_input_tokens` field being present at all says the
+  reporting path exists.
+- Verification path: after the 1ec6a1e parser fix is deployed, real Claude
+  Code traffic through the gateway (multi-K-token prefixes resent every turn)
+  is the proper experiment — `cacheReadTokens > 0` in the gateway usage lines
+  on turn 2+ of a session proves caching end-to-end. A controlled variant is
+  the same probe with a >=1024-token filler system block.
+- Conclusion for the cache-hit e2e gating test: unchanged — assert
+  golden-bytes byte-fidelity (provider-agnostic); a cache-read assertion
+  belongs only where/when the provider reports it at realistic prefix sizes.
 
 ## `metadata.user_id` shape (observed via gateway live logs)
 
