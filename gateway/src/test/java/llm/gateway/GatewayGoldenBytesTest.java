@@ -45,7 +45,11 @@ class GatewayGoldenBytesTest {
     }
 
     private void bootGateway(FakeProvider fake) throws IOException {
-        ProviderConfig config = new ProviderConfig("glm", fake.baseUri().resolve("/v1/messages"), "provider-key");
+        bootGateway(fake, "provider-key");
+    }
+
+    private void bootGateway(FakeProvider fake, String apiKey) throws IOException {
+        ProviderConfig config = new ProviderConfig("glm", fake.baseUri().resolve("/v1/messages"), apiKey);
         gateway = new HttpGatewayServer(0,
                 new MessagesHandler(new StaticKeyAuthenticator(STATIC_KEY), config, new AnthropicProviderClient()),
                 new Metrics());
@@ -99,6 +103,26 @@ class GatewayGoldenBytesTest {
         assertTrue(header(headers, "authorization").contains("Bearer provider-key"));
         assertTrue(header(headers, "anthropic-version").contains("2023-06-01"));
         assertTrue(header(headers, "anthropic-beta").contains("context-management-2025-06-27"));
+    }
+
+    @Test
+    void missingProviderKeyFailsClosedWith502AndNeverDialsProvider() throws Exception {
+        byte[] body = "{\"model\":\"glm-4.6\"}".getBytes(StandardCharsets.UTF_8);
+        provider = FakeProvider.startJson(200, "{}");
+        bootGateway(provider, "");
+
+        HttpResponse<byte[]> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(gateway.baseUrl() + "/v1/messages"))
+                        .header("authorization", "Bearer " + STATIC_KEY)
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(body))
+                        .build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+
+        assertEquals(502, response.statusCode());
+        String responseBody = new String(response.body(), StandardCharsets.UTF_8);
+        assertTrue(responseBody.contains("\"type\":\"error\""));
+        assertTrue(responseBody.contains("api_error"));
+        assertTrue(provider.capturedRequests().isEmpty());
     }
 
     private static List<String> header(Map<String, List<String>> headers, String name) {
