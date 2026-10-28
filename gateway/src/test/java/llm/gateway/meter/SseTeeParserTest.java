@@ -48,4 +48,24 @@ class SseTeeParserTest {
 
         assertEquals(5L, parser.snapshot().inputTokens());
     }
+
+    @Test
+    void glmDialectCarriesRealUsageInMessageDelta() {
+        // Observed live 2026-10-28: GLM sends zeros in message_start and the
+        // complete usage block in message_delta (docs/notes/glm-usage-dialect.md).
+        SseTeeParser parser = new SseTeeParser();
+        feed(parser, "event: message_start\n");
+        feed(parser, "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\n");
+        feed(parser, "event: ping\ndata: {\"type\":\"ping\"}\n\n");
+        feed(parser, "event: message_delta\n");
+        feed(parser, "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"},"
+                + "\"usage\":{\"input_tokens\":24,\"output_tokens\":32,\"cache_read_input_tokens\":0,"
+                + "\"server_tool_use\":{\"web_search_requests\":0},\"service_tier\":\"standard\"}}\n\n");
+
+        UsageSnapshot snapshot = parser.snapshot();
+        assertEquals(24L, snapshot.inputTokens());
+        assertEquals(32L, snapshot.outputTokens());
+        assertEquals(0L, snapshot.cacheCreationTokens());
+        assertEquals(0L, snapshot.cacheReadTokens());
+    }
 }

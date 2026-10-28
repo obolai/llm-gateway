@@ -56,16 +56,27 @@ public final class SseTeeParser {
             JsonNode node = MAPPER.readTree(dataEvent.toString());
             String type = node.path("type").asText("");
             if ("message_start".equals(type)) {
-                JsonNode usage = node.path("message").path("usage");
-                inputTokens = usage.path("input_tokens").asLong(inputTokens);
-                cacheCreationTokens = usage.path("cache_creation_input_tokens").asLong(cacheCreationTokens);
-                cacheReadTokens = usage.path("cache_read_input_tokens").asLong(cacheReadTokens);
+                updateFromUsage(node.path("message").path("usage"));
             } else if ("message_delta".equals(type)) {
-                outputTokens = node.path("usage").path("output_tokens").asLong(outputTokens);
+                updateFromUsage(node.path("usage"));
             }
         } catch (IOException e) {
             // A malformed event must never break the stream passing through
         }
+    }
+
+    /**
+     * GLM delivers the complete usage block in message_delta (zeros in
+     * message_start); Anthropic splits input into message_start and cumulative
+     * output into message_delta. Latest-wins covers both dialects: a field the
+     * frame omits keeps its current value.
+     * (docs/notes/glm-usage-dialect.md)
+     */
+    private void updateFromUsage(JsonNode usage) {
+        inputTokens = usage.path("input_tokens").asLong(inputTokens);
+        outputTokens = usage.path("output_tokens").asLong(outputTokens);
+        cacheCreationTokens = usage.path("cache_creation_input_tokens").asLong(cacheCreationTokens);
+        cacheReadTokens = usage.path("cache_read_input_tokens").asLong(cacheReadTokens);
     }
 
     public UsageSnapshot snapshot() {
