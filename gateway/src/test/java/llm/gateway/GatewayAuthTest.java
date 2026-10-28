@@ -1,0 +1,80 @@
+package llm.gateway;
+
+import llm.contract.KeyPolicy;
+import llm.gateway.auth.StaticKeyPolicySource;
+import llm.gateway.proxy.AnthropicProviderClient;
+import llm.gateway.proxy.ProviderConfig;
+import llm.gateway.testsupport.FakeKeyPolicySource;
+import llm.gateway.testsupport.FakeProvider;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class GatewayAuthTest {
+
+    private FakeProvider provider;
+    private HttpGatewayServer gateway;
+    private final FakeKeyPolicySource policies = new FakeKeyPolicySource();
+
+    @AfterEach
+    void stop() throws IOException {
+        if (gateway != null) gateway.close();
+        if (provider != null) provider.close();
+    }
+
+    private void boot(FakeProvider fake) throws IOException {
+        provider = fake;
+        Metrics metrics = new Metrics();
+        gateway = new HttpGatewayServer(0, new MessagesHandler(policies,
+                new ProviderConfig("glm", fake.baseUri().resolve("/v1/messages"), "provider-key"),
+                new AnthropicProviderClient(), metrics, event -> { }), metrics);
+    }
+
+    private HttpResponse<String> post(String token, String model) throws Exception {
+        return HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(gateway.baseUrl() + "/v1/messages"))
+                        .header("authorization", "Bearer " + token)
+                        .header("content-type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(
+                                ("{\"model\":\"" + model + "\",\"messages\":[]}")
+                                        .getBytes(StandardCharsets.UTF_8)))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void unknownKeyGetsAnthropic401AndNeverDialsProvider() throws Exception {
+        boot(FakeProvider.startJson(200, "{}"));
+        HttpResponse<String> response = post("sk-llm-unknown", "glm-4.6");
+        assertEquals(401, response.statusCode());
+        assertTrue(response.body().contains("authentication_error"));
+        assertTrue(provider.capturedRequests().isEmpty());
+    }
+
+    @Test
+    void disallowedModelGetsAnthropic403AndNeverDialsProvider() throws Exception {
+        policies.put("sk-llm-good", new KeyPolicy(3, 1, "t", List.of("glm-4.6"), 0, 0, false));
+        boot(FakeProvider.startJson(200, "{}"));
+        HttpResponse<String> response = post("sk-llm-good", "deepseek-chat");
+        assertEquals(403, response.statusCode());
+        assertTrue(response.body().contains("permission_error"));
+        assertTrue(provider.capturedRequests().isEmpty());
+    }
+
+    @Test
+    void allowAllWildcardPassesAnyModel() throws Exception {
+        policies.put("sk-llm-star", new KeyPolicy(4, 1, "t", List.of("*"), 0, 0, false));
+        boot(FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":1}}"));
+        assertEquals(200, post("sk-llm-star", "anything-at-all").statusCode());
+    }
+}

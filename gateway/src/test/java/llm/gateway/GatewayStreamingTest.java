@@ -1,9 +1,10 @@
 package llm.gateway;
 
+import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
-import llm.gateway.auth.StaticKeyAuthenticator;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
+import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,7 @@ class GatewayStreamingTest {
     private FakeProvider provider;
     private HttpGatewayServer gateway;
     private Metrics metrics;
+    private final FakeKeyPolicySource policies = new FakeKeyPolicySource();
     // Written by gateway handler threads, polled by the test thread.
     private final List<UsageEvent> events = Collections.synchronizedList(new ArrayList<>());
 
@@ -58,8 +60,9 @@ class GatewayStreamingTest {
     private void boot(FakeProvider fake, URI endpoint) throws IOException {
         provider = fake;
         metrics = new Metrics();
+        policies.put(STATIC_KEY, new KeyPolicy(1, 1, "streaming", List.of("*"), 0, 0, false));
         gateway = new HttpGatewayServer(0, new MessagesHandler(
-                new StaticKeyAuthenticator(STATIC_KEY),
+                policies,
                 new ProviderConfig("glm", endpoint, "provider-key"),
                 new AnthropicProviderClient(),
                 metrics,

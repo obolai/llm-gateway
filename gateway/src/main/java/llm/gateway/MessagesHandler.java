@@ -2,9 +2,9 @@ package llm.gateway;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
+import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
-import llm.contract.UsageJson;
-import llm.gateway.auth.StaticKeyAuthenticator;
+import llm.gateway.auth.KeyPolicySource;
 import llm.gateway.body.RequestBodyTee;
 import llm.gateway.body.RequestFacts;
 import llm.gateway.body.RequestFactsParser;
@@ -31,8 +31,13 @@ import java.util.function.Consumer;
 
 /**
  * The /v1/messages request path (spec steps 1-9 minus routing/enforcement,
- * which arrive in phases 3-4): authenticate, tee, forward, stream through,
- * emit usage. The forwarded body is the exact byte array that arrived.
+ * which arrive in phases 3-4): authenticate, authorize, tee, forward, stream
+ * through, emit usage. The forwarded body is the exact byte array that
+ * arrived.
+ *
+ * <p>The model allowlist check necessarily follows the tee/facts parse — the
+ * requested model lives in the request body, so the spec's authorize step is
+ * re-ordered by mechanics, not by choice.
  *
  * <p>Every request that reaches the provider call — success, provider
  * unavailable, a connection dropping mid-stream, or a response that can no
@@ -40,9 +45,9 @@ import java.util.function.Consumer;
  * emitted {@link UsageEvent} and one {@code metrics.request(status)}
  * increment. Token counts come from the SSE tee (streaming) or the complete
  * body (non-streaming); both are zero when no bytes ever arrived. Rejections
- * before the provider call (auth, body limits, missing provider config)
- * return early unmetered: nothing was forwarded, so there is nothing to
- * charge or count as a provider attempt.
+ * before the provider call (unknown key, model allowlist, body limits,
+ * missing provider config) return early unmetered: nothing was forwarded, so
+ * there is nothing to charge or count as a provider attempt.
  */
 public final class MessagesHandler implements HttpHandler {
 
@@ -50,19 +55,15 @@ public final class MessagesHandler implements HttpHandler {
     private static final List<String> RESPONSE_HEADERS_PASSED =
             List.of("content-type", "request-id", "anthropic-version");
 
-    private final StaticKeyAuthenticator auth;
+    private final KeyPolicySource authSource;
     private final ProviderConfig config;
     private final ProviderClient client;
     private final Metrics metrics;
     private final Consumer<UsageEvent> usageSink;
 
-    public MessagesHandler(StaticKeyAuthenticator auth, ProviderConfig config, ProviderClient client) {
-        this(auth, config, client, new Metrics(), event -> System.out.println(UsageJson.serialize(event)));
-    }
-
-    public MessagesHandler(StaticKeyAuthenticator auth, ProviderConfig config, ProviderClient client,
+    public MessagesHandler(KeyPolicySource authSource, ProviderConfig config, ProviderClient client,
                            Metrics metrics, Consumer<UsageEvent> usageSink) {
-        this.auth = auth;
+        this.authSource = authSource;
         this.config = config;
         this.client = client;
         this.metrics = metrics;
@@ -71,7 +72,8 @@ public final class MessagesHandler implements HttpHandler {
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
-        if (!auth.authenticate(exchange.getRequestHeaders().getFirst("Authorization"))) {
+        KeyPolicy policy = authSource.lookup(bearerToken(exchange)).orElse(null);
+        if (policy == null) {
             respond(exchange, 401, AnthropicErrors.unauthorized());
             return;
         }
@@ -89,6 +91,12 @@ public final class MessagesHandler implements HttpHandler {
         RequestFacts facts = RequestFactsParser.parse(tee.body()).orElse(null);
         if (facts == null) {
             respond(exchange, 400, AnthropicErrors.badRequest("body must be a JSON object with a model field"));
+            return;
+        }
+        if (!policy.modelAllowlist().contains("*")
+                && !policy.modelAllowlist().contains(facts.model())) {
+            respond(exchange, 403, AnthropicErrors.permissionDenied(
+                    "model " + facts.model() + " is not allowed for this key"));
             return;
         }
         if (config.apiKey() == null || config.apiKey().isBlank()) {
@@ -163,14 +171,22 @@ public final class MessagesHandler implements HttpHandler {
             // vanished mid-call, provider unreachable, socket died) — the
             // client is gone, but the meter must not be.
             metrics.request(status);
-            emitUsage(facts, snapshot, status, ttftMs, elapsedMs(start));
+            emitUsage(facts, policy, snapshot, status, ttftMs, elapsedMs(start));
         }
     }
 
-    private void emitUsage(RequestFacts facts, UsageSnapshot snapshot, int status, long ttftMs,
-                           long latencyMs) {
+    /** The token after "Bearer " in the Authorization header, or "" when the
+     *  header or scheme is absent — an empty lookup result is the 401 path. */
+    private static String bearerToken(HttpExchange exchange) {
+        String header = exchange.getRequestHeaders().getFirst("Authorization");
+        return header != null && header.startsWith("Bearer ") ? header.substring(7) : "";
+    }
+
+    private void emitUsage(RequestFacts facts, KeyPolicy policy, UsageSnapshot snapshot, int status,
+                           long ttftMs, long latencyMs) {
         UsageEvent event = new UsageEvent(
-                "static", SessionIds.fromUserId(facts.userId()), facts.model(), facts.model(), config.name(),
+                String.valueOf(policy.keyId()), SessionIds.fromUserId(facts.userId()),
+                facts.model(), facts.model(), config.name(),
                 snapshot.inputTokens(), snapshot.outputTokens(),
                 snapshot.cacheCreationTokens(), snapshot.cacheReadTokens(),
                 ttftMs, latencyMs, status, "home", Instant.now());
