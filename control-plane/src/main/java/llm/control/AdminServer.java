@@ -183,6 +183,15 @@ public final class AdminServer implements AutoCloseable {
                     "example: {\"team\":\"platform\",\"models\":[\"glm-4.6\"],\"dailyBudgetCents\":500,\"rpmLimit\":60}"));
             return;
         }
+        // A blank entry would join into an allowlist that parses to empty —
+        // a key that authenticates but 403s on every model. The CLI drops
+        // blanks (LlmCli.models); the HTTP boundary rejects them outright.
+        if (hasBlankEntry(request.models())) {
+            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+                    "model entries must be non-blank strings",
+                    "drop empty entries; example: {\"team\":\"platform\",\"models\":[\"glm-4.6\"]}"));
+            return;
+        }
         if (request.dailyBudgetCents() < 0 || request.rpmLimit() < 0) {
             respond(exchange, 400, GenieErrors.error(400, "invalid_request",
                     "dailyBudgetCents and rpmLimit must be >= 0",
@@ -316,6 +325,16 @@ public final class AdminServer implements AutoCloseable {
 
     private static boolean blank(String value) {
         return value == null || value.isBlank();
+    }
+
+    /** True when any entry is null or blank after trim; isBlank covers whitespace-only. */
+    private static boolean hasBlankEntry(List<String> models) {
+        for (String model : models) {
+            if (model == null || model.isBlank()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void respond(HttpExchange exchange, int status, byte[] body) throws IOException {

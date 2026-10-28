@@ -111,6 +111,21 @@ class AdminServerTest {
     }
 
     @Test
+    void blankModelEntryIsRejectedInGenieShape() throws Exception {
+        // A blank entry joins into "," which parses to an empty allowlist —
+        // a key that authenticates but 403s on every model. Reject it here.
+        String team = "blank-model-" + System.nanoTime();
+        assertEquals(201, call("POST", "/teams",
+                "{\"name\":\"" + team + "\",\"monthlyBudgetCents\":0}", true).statusCode());
+
+        HttpResponse<String> blankEntry = call("POST", "/keys",
+                "{\"team\":\"" + team + "\",\"models\":[\"\"]}", true);
+        assertEquals(400, blankEntry.statusCode());
+        assertTrue(blankEntry.body().contains("\"error\"") && blankEntry.body().contains("\"hint\""),
+                blankEntry.body());
+    }
+
+    @Test
     void duplicateTeamConflictsAndTeamsListShowsIt() throws Exception {
         String name = "dup-" + System.nanoTime();
         assertEquals(201, call("POST", "/teams",
