@@ -8,10 +8,13 @@ help:
 up:     ## kind create + postgres/redis (infra base only; never touches a deployed service)
 	kind create cluster --config deploy/kind.yaml || true
 	kubectl create namespace llm || true
+	@# upsert: re-up refreshes all three values; a plain `create ... || true`
+	@# would silently keep stale credentials, and a real failure must fail up
 	kubectl -n llm create secret generic llm-secrets \
 	  --from-literal=db-password="$${LLM_DB_PASSWORD:-llm-dev}" \
 	  --from-literal=gateway-static-key="$${GATEWAY_STATIC_KEY:-$$(openssl rand -hex 24)}" \
-	  --from-literal=glm-api-key="$${GLM_API_KEY:?GLM_API_KEY must be set}" || true
+	  --from-literal=glm-api-key="$${GLM_API_KEY:?GLM_API_KEY must be set}" \
+	  --dry-run=client -o yaml | kubectl apply -f -
 	kubectl apply -k deploy/base
 	./deploy/verify-cluster.sh
 	@echo "static key: $$(kubectl -n llm get secret llm-secrets -o jsonpath='{.data.gateway-static-key}' | base64 -d)"
@@ -30,7 +33,7 @@ smoke-lite:  ## end-to-end smoke through the kind NodePort (real token chain)
 	./scripts/smoke-lite.sh
 test:   ## all module tests
 	./gradlew test
-build:
+build:  ## all module builds
 	./gradlew build
 db-forward:  ## port-forward pg+redis to localhost (ctrl-c stops)
 	@echo "forwarding :5432 :6379"
