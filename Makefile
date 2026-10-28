@@ -1,0 +1,40 @@
+COMMIT := $(shell git rev-parse --short HEAD)
+IMG := llm/gateway:$(COMMIT)
+
+.PHONY: help up down deploy smoke-lite test build db-forward
+
+help:
+	@grep -E '^[a-z-]+:.*#' Makefile | sed 's/:.*#/#/'
+up:     ## kind create + postgres/redis (infra base only; never touches a deployed service)
+	kind create cluster --config deploy/kind.yaml || true
+	kubectl create namespace llm || true
+	kubectl -n llm create secret generic llm-secrets \
+	  --from-literal=db-password="$${LLM_DB_PASSWORD:-llm-dev}" \
+	  --from-literal=gateway-static-key="$${GATEWAY_STATIC_KEY:-$$(openssl rand -hex 24)}" \
+	  --from-literal=glm-api-key="$${GLM_API_KEY:?GLM_API_KEY must be set}" || true
+	kubectl apply -k deploy/base
+	./deploy/verify-cluster.sh
+	@echo "static key: $$(kubectl -n llm get secret llm-secrets -o jsonpath='{.data.gateway-static-key}' | base64 -d)"
+down:   ## delete cluster
+	kind delete cluster --name llm
+deploy: ## installDist -> image -> kind load -> apply -k -> rollout -> smoke-lite
+	./gradlew :gateway:installDist
+	docker build -t $(IMG) .
+	kind load docker-image $(IMG) --name llm
+	rm -rf build/k8s && cp -R deploy build/k8s
+	sed -i '' -E 's/newTag: .*/newTag: "$(COMMIT)"/' build/k8s/overlays/kind/kustomization.yaml
+	kubectl apply -k build/k8s/overlays/kind
+	kubectl -n llm rollout status deployment/gateway --timeout=120s
+	$(MAKE) smoke-lite
+smoke-lite:  ## end-to-end smoke through the kind NodePort (real token chain)
+	./scripts/smoke-lite.sh
+test:   ## all module tests
+	./gradlew test
+build:
+	./gradlew build
+db-forward:  ## port-forward pg+redis to localhost (ctrl-c stops)
+	@echo "forwarding :5432 :6379"
+	@trap 'kill $$(jobs -p) 2>/dev/null || true' INT TERM EXIT; \
+	kubectl -n llm port-forward svc/postgres 5432:5432 & \
+	kubectl -n llm port-forward svc/redis 6379:6379 & \
+	wait

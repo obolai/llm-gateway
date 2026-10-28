@@ -1,0 +1,6 @@
+namespace: llm
+resources:
+  - gateway.yaml
+images:
+  - name: llm/gateway
+    newTag: "0000000"

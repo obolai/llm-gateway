@@ -1,0 +1,4 @@
+namespace: llm
+resources:
+  - postgres.yaml
+  - redis.yaml
