@@ -26,14 +26,33 @@ class MigrationsTest {
         List<String> first = new Migrations(db).run();
         List<String> second = new Migrations(db).run();
 
-        assertEquals(List.of("1"), first);
+        // Every test class shares one TestPg Postgres and class order is
+        // unspecified, so another class's @BeforeAll may have applied V1
+        // already. The load-bearing claims hold either way: this call applied
+        // at most V1, a re-run applies nothing, and V1 is recorded exactly once.
+        assertTrue(first.isEmpty() || first.equals(List.of("1")),
+                "first run applies V1 only when the shared Postgres has not seen it");
         assertEquals(List.of(), second, "re-run must apply nothing");
+        assertEquals(List.of("1"), appliedVersions(db));
 
         db.withConnection(conn -> {
             for (String table : new String[]{"teams", "keys", "usage_events", "admin_audit"}) {
                 assertTrue(tableExists(conn, table), table + " should exist after V1");
             }
             return null;
+        });
+    }
+
+    private static List<String> appliedVersions(Database db) {
+        return db.withConnection(conn -> {
+            try (ResultSet rs = conn.createStatement().executeQuery(
+                    "SELECT version FROM schema_migrations ORDER BY version")) {
+                List<String> versions = new java.util.ArrayList<>();
+                while (rs.next()) {
+                    versions.add(rs.getString(1));
+                }
+                return versions;
+            }
         });
     }
 
