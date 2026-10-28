@@ -169,7 +169,7 @@ public final class MessagesHandler implements HttpHandler {
     private void emitUsage(RequestFacts facts, UsageSnapshot snapshot, int status, long ttftMs,
                            long latencyMs) {
         UsageEvent event = new UsageEvent(
-                "static", sessionId(facts.userId()), facts.model(), facts.model(), config.name(),
+                "static", SessionIds.fromUserId(facts.userId()), facts.model(), facts.model(), config.name(),
                 snapshot.inputTokens(), snapshot.outputTokens(),
                 snapshot.cacheCreationTokens(), snapshot.cacheReadTokens(),
                 ttftMs, latencyMs, status, "home", Instant.now());
@@ -186,15 +186,6 @@ public final class MessagesHandler implements HttpHandler {
             // skipping the request's single usage event.
             return UsageSnapshot.ZERO;
         }
-    }
-
-    private static String sessionId(String userId) {
-        // Claude Code sends user_..._session_...; the session part is the affinity key (D8).
-        if (userId == null) {
-            return null;
-        }
-        int idx = userId.indexOf("session_");
-        return idx >= 0 ? userId.substring(idx + "session_".length()) : userId;
     }
 
     private static long elapsedMs(long startNanos) {

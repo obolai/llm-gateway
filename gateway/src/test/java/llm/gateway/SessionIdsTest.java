@@ -1,0 +1,59 @@
+package llm.gateway;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+/**
+ * Session extraction from metadata.user_id (D8 affinity key). Clients have
+ * shipped two shapes: a JSON object carrying session_id, and the legacy
+ * flat marker string. The gateway must never log JSON punctuation from
+ * either — a malformed extraction poisons grouping in the usage ledger.
+ */
+class SessionIdsTest {
+
+    @Test
+    void jsonUserIdYieldsCleanSessionId() {
+        assertEquals("39f14736-588b-4119-8d7b-20fd467ab82b",
+                SessionIds.fromUserId("{\"session_id\":\"39f14736-588b-4119-8d7b-20fd467ab82b\"}"));
+    }
+
+    @Test
+    void jsonUserIdWithOtherFieldsYieldsSessionId() {
+        assertEquals("c45b2bc5-5d68-4a15-bedb-f5e4328ba0f7",
+                SessionIds.fromUserId(
+                        "{\"user_id\":\"user_abc\",\"session_id\":\"c45b2bc5-5d68-4a15-bedb-f5e4328ba0f7\"}"));
+    }
+
+    @Test
+    void legacySessionidMarkerYieldsTail() {
+        assertEquals("39f14736-588b-4119-8d7b-20fd467ab82b",
+                SessionIds.fromUserId("user_abc_account_def_sessionid_39f14736-588b-4119-8d7b-20fd467ab82b"));
+    }
+
+    @Test
+    void legacyUnderscoreMarkerYieldsTail() {
+        assertEquals("xyz", SessionIds.fromUserId("user_abc_session_xyz"));
+    }
+
+    @Test
+    void unmarkedUserIdPassesThroughUnchanged() {
+        assertEquals("plain-user", SessionIds.fromUserId("plain-user"));
+    }
+
+    @Test
+    void jsonWithoutSessionIdFallsBackToRaw() {
+        assertEquals("{\"other\":\"x\"}", SessionIds.fromUserId("{\"other\":\"x\"}"));
+    }
+
+    @Test
+    void malformedJsonFallsBackToRaw() {
+        assertEquals("{session_id\": oops", SessionIds.fromUserId("{session_id\": oops"));
+    }
+
+    @Test
+    void nullUserIdStaysNull() {
+        assertNull(SessionIds.fromUserId(null));
+    }
+}

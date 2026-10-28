@@ -101,6 +101,26 @@ class MessagesHandlerMeteringTest {
         assertSingleRequestIncrement(metrics, "502");
     }
 
+    @Test
+    void jsonUserIdMetersCleanSessionId() throws Exception {
+        // Current Claude Code sends metadata.user_id as a JSON object; a naive
+        // "session_" substring match shears off `id":"<uuid>"}` — punctuation
+        // that then poisons session grouping in the usage ledger.
+        provider = FakeProvider.startJson(200,
+                "{\"usage\":{\"input_tokens\":33,\"output_tokens\":12}}");
+        List<UsageEvent> events = new ArrayList<>();
+        MessagesHandler handler = handler(
+                provider.baseUri().resolve("/v1/messages"), new Metrics(), events);
+
+        assertThrows(IOException.class, () -> handler.handle(StubExchange.post(
+                "{\"model\":\"glm-4.6\",\"messages\":[],\"metadata\":"
+                        + "{\"user_id\":\"{\\\"session_id\\\":\\\"39f14736-588b-4119-8d7b-20fd467ab82b\\\"}\"}}",
+                "client vanished")));
+
+        assertEquals(1, events.size());
+        assertEquals("39f14736-588b-4119-8d7b-20fd467ab82b", events.get(0).sessionId());
+    }
+
     private static MessagesHandler handler(URI endpoint, Metrics metrics, List<UsageEvent> events) {
         return handler(endpoint, new AnthropicProviderClient(), metrics, events);
     }
