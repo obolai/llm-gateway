@@ -44,6 +44,10 @@ default `GLM_BASE_URL` = https://api.z.ai/api/anthropic) plus gateway live logs.
   a realistic-size prefix (>=1K tokens, e.g. a filler system block, two turns)
   — no cache_control needed. The default Claude Code traffic through the
   gateway should show `cacheReadTokens > 0` from turn 2 onward.
+- **Confirmed 2026-10-28**: after deploying the 1ec6a1e parser fix
+  (image 3ecc912), gateway-routed Claude Code traffic shows
+  `cache_read_input_tokens > 0` in the gateway usage lines — live proof of
+  both the GLM dialect fix and D7 byte-fidelity end-to-end.
 
 ## `metadata.user_id` shape (observed via gateway live logs)
 
