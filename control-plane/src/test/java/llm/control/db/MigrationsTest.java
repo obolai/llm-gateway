@@ -1,11 +1,19 @@
 package llm.control.db;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,6 +35,36 @@ class MigrationsTest {
             }
             return null;
         });
+    }
+
+    /**
+     * AdminMain runs from the installDist jar in the container, so scripts()
+     * must find db/migration inside jar classpath entries, not just exploded
+     * directories. Builds a one-entry jar and enumerates through a loader
+     * whose only classpath is that jar.
+     */
+    @Test
+    void enumeratesMigrationsFromJarClasspath(@TempDir Path temp) throws Exception {
+        Path jar = temp.resolve("migrations.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            // Directory entries are what Gradle's jar task emits; the classpath
+            // machinery needs them to report db/migration as a resource root.
+            out.putNextEntry(new JarEntry("db/migration/"));
+            out.closeEntry();
+            out.putNextEntry(new JarEntry("db/migration/V1__init.sql"));
+            out.write(Files.readAllBytes(Paths.get(
+                    MigrationsTest.class.getResource("/db/migration/V1__init.sql").toURI())));
+            out.closeEntry();
+        }
+
+        try (URLClassLoader jarOnly = new URLClassLoader(new URL[]{jar.toUri().toURL()}, null)) {
+            List<Migrations.Script> scripts = Migrations.scripts(jarOnly);
+            assertEquals(1, scripts.size());
+            assertEquals("V1__init.sql", scripts.get(0).file());
+            assertEquals("1", scripts.get(0).version());
+            assertTrue(scripts.get(0).sql().contains("CREATE TABLE teams"),
+                    "script body should be read from inside the jar");
+        }
     }
 
     private static boolean tableExists(Connection conn, String table) throws SQLException {

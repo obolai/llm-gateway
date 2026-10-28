@@ -1,8 +1,13 @@
 package llm.control.db;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -27,7 +32,7 @@ public final class Migrations {
     private static final String MIGRATION_DIR = "db/migration";
 
     /** One classpath script: file name, version id ("1" for V1__init.sql), and its SQL. */
-    private record Script(String file, String version, String sql) {
+    record Script(String file, String version, String sql) {
     }
 
     private final Database database;
@@ -38,7 +43,7 @@ public final class Migrations {
 
     /** @return version ids applied by this call; empty when everything was already applied */
     public List<String> run() {
-        List<Script> scripts = scripts();
+        List<Script> scripts = scripts(getClass().getClassLoader());
         List<String> applied = new ArrayList<>();
         database.withConnection(conn -> {
             ensureTrackingTable(conn);
@@ -58,34 +63,52 @@ public final class Migrations {
      * Every V*.sql under every db/migration classpath root, keyed by file name
      * so TreeMap's natural order gives us filename order.
      */
-    private static List<Script> scripts() {
-        TreeMap<String, Path> files = new TreeMap<>();
+    static List<Script> scripts(ClassLoader classLoader) {
+        TreeMap<String, Script> scripts = new TreeMap<>();
         try {
-            Enumeration<URL> roots = Migrations.class.getClassLoader().getResources(MIGRATION_DIR);
+            Enumeration<URL> roots = classLoader.getResources(MIGRATION_DIR);
             while (roots.hasMoreElements()) {
-                Path dir = Paths.get(roots.nextElement().toURI());
-                try (var listing = Files.list(dir)) {
-                    for (Path file : (Iterable<Path>) listing::iterator) {
-                        String name = file.getFileName().toString();
-                        if (name.startsWith("V") && name.endsWith(".sql")) {
-                            files.put(name, file);
-                        }
-                    }
-                }
+                enumerateRoot(roots.nextElement(), scripts);
             }
-        } catch (Exception e) {
+        } catch (IOException e) {
             throw new IllegalStateException("cannot enumerate migrations", e);
         }
+        return List.copyOf(scripts.values());
+    }
+
+    /**
+     * Migrations must be enumerable from both exploded and jar classpaths —
+     * AdminMain runs from the installDist jar inside the container. A plain
+     * Paths.get(jarUrl) throws FileSystemNotFoundException, so for jar roots we
+     * open a zip filesystem over the jar, list and read through it, then close
+     * it; a filesystem someone else already opened is reused, never closed.
+     */
+    private static void enumerateRoot(URL root, TreeMap<String, Script> scripts) throws IOException {
+        URI uri;
         try {
-            List<Script> scripts = new ArrayList<>(files.size());
-            for (Map.Entry<String, Path> entry : files.entrySet()) {
-                String name = entry.getKey();
-                String sql = Files.readString(entry.getValue(), StandardCharsets.UTF_8);
-                scripts.add(new Script(name, name.substring(1, name.indexOf("__")), sql));
+            uri = root.toURI();
+        } catch (URISyntaxException e) {
+            throw new IOException("malformed migration root: " + root, e);
+        }
+        try {
+            listScripts(Paths.get(uri), scripts);
+        } catch (FileSystemNotFoundException jarNotOpen) {
+            try (FileSystem zip = FileSystems.newFileSystem(uri, Map.of())) {
+                listScripts(Paths.get(uri), scripts);
             }
-            return List.copyOf(scripts);
-        } catch (IOException e) {
-            throw new IllegalStateException("cannot read migrations", e);
+        }
+    }
+
+    private static void listScripts(Path dir, TreeMap<String, Script> scripts) throws IOException {
+        try (var listing = Files.list(dir)) {
+            for (Path file : (Iterable<Path>) listing::iterator) {
+                String name = file.getFileName().toString();
+                if (name.startsWith("V") && name.endsWith(".sql")) {
+                    scripts.put(name, new Script(name,
+                            name.substring(1, name.indexOf("__")),
+                            Files.readString(file, StandardCharsets.UTF_8)));
+                }
+            }
         }
     }
 
