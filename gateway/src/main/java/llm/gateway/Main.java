@@ -21,7 +21,8 @@ public final class Main {
         int port = Integer.parseInt(env("GATEWAY_PORT", "8080"));
         HttpGatewayServer server = new HttpGatewayServer(port,
                 new MessagesHandler(new StaticKeyAuthenticator(env("GATEWAY_STATIC_KEY", null)),
-                        config, new AnthropicProviderClient()),
+                        config, new AnthropicProviderClient(), metrics,
+                        event -> System.out.println(UsageJson.serialize(event))),
                 metrics);
         System.out.println("gateway listening on " + port + " -> " + config.endpoint());
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));

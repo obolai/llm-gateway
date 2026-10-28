@@ -8,16 +8,20 @@ import llm.gateway.body.RequestBodyTee;
 import llm.gateway.body.RequestFacts;
 import llm.gateway.body.RequestFactsParser;
 import llm.gateway.errors.AnthropicErrors;
+import llm.gateway.meter.JsonUsageParser;
+import llm.gateway.meter.SseTeeParser;
+import llm.gateway.meter.UsageSnapshot;
 import llm.gateway.proxy.ForwardHeaders;
 import llm.gateway.proxy.ProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.proxy.ProviderResult;
 import llm.gateway.proxy.ProviderUnavailableException;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +32,15 @@ import java.util.function.Consumer;
  * The /v1/messages request path (spec steps 1-9 minus routing/enforcement,
  * which arrive in phases 3-4): authenticate, tee, forward, stream through,
  * emit usage. The forwarded body is the exact byte array that arrived.
+ *
+ * <p>Every request that reaches the provider call — success, provider
+ * unavailable, or a connection dropping mid-stream — ends with exactly one
+ * emitted {@link UsageEvent} and one {@code metrics.request(status)}
+ * increment. Token counts come from the SSE tee (streaming) or the complete
+ * body (non-streaming); both are zero when no bytes ever arrived. Rejections
+ * before the provider call (auth, body limits, missing provider config)
+ * return early unmetered: nothing was forwarded, so there is nothing to
+ * charge or count as a provider attempt.
  */
 public final class MessagesHandler implements HttpHandler {
 
@@ -38,17 +51,19 @@ public final class MessagesHandler implements HttpHandler {
     private final StaticKeyAuthenticator auth;
     private final ProviderConfig config;
     private final ProviderClient client;
+    private final Metrics metrics;
     private final Consumer<UsageEvent> usageSink;
 
     public MessagesHandler(StaticKeyAuthenticator auth, ProviderConfig config, ProviderClient client) {
-        this(auth, config, client, event -> System.out.println(toJsonLine(event)));
+        this(auth, config, client, new Metrics(), event -> System.out.println(UsageJson.serialize(event)));
     }
 
     public MessagesHandler(StaticKeyAuthenticator auth, ProviderConfig config, ProviderClient client,
-                           Consumer<UsageEvent> usageSink) {
+                           Metrics metrics, Consumer<UsageEvent> usageSink) {
         this.auth = auth;
         this.config = config;
         this.client = client;
+        this.metrics = metrics;
         this.usageSink = usageSink;
     }
 
@@ -83,6 +98,7 @@ public final class MessagesHandler implements HttpHandler {
         long start = System.nanoTime();
         long ttftMs = -1;
         int status;
+        UsageSnapshot snapshot = UsageSnapshot.ZERO;
         try {
             Map<String, String> forwardHeaders = new HashMap<>(ForwardHeaders.build(exchange.getRequestHeaders()));
             forwardHeaders.put("authorization", "Bearer " + config.apiKey());
@@ -97,6 +113,12 @@ public final class MessagesHandler implements HttpHandler {
                 }
             });
             exchange.sendResponseHeaders(status, 0);
+            boolean stream = facts.stream();
+            if (stream) {
+                metrics.streamsActive(true);
+            }
+            SseTeeParser sseTee = new SseTeeParser();
+            ByteArrayOutputStream fullBody = stream ? null : new ByteArrayOutputStream();
             try (InputStream in = result.body(); OutputStream out = exchange.getResponseBody()) {
                 byte[] chunk = new byte[COPY_BUFFER];
                 int n;
@@ -106,21 +128,52 @@ public final class MessagesHandler implements HttpHandler {
                     }
                     out.write(chunk, 0, n);
                     out.flush();
+                    if (stream) {
+                        sseTee.feed(chunk, n);
+                    } else {
+                        fullBody.write(chunk, 0, n);
+                    }
+                }
+            } catch (IOException e) {
+                // Either side dropped mid-stream, after the status line was
+                // already sent — nothing can be added to the response. Fall
+                // through and meter whatever the tee captured so the request
+                // still ends with exactly one usage event.
+            } finally {
+                if (stream) {
+                    metrics.streamsActive(false);
                 }
             }
+            snapshot = stream ? sseTee.snapshot() : parseLenient(fullBody.toByteArray());
         } catch (ProviderUnavailableException e) {
             respond(exchange, 502, AnthropicErrors.apiError("provider unreachable"));
             status = 502;
+            // snapshot stays ZERO: no bytes ever arrived from the provider.
         }
-        emitUsage(facts, status, ttftMs, elapsedMs(start));
+        metrics.request(status);
+        emitUsage(facts, snapshot, status, ttftMs, elapsedMs(start));
     }
 
-    private void emitUsage(RequestFacts facts, int status, long ttftMs, long latencyMs) {
-        // Phase 1: token counts arrive with the SSE tee parser (Task 8); zero here.
+    private void emitUsage(RequestFacts facts, UsageSnapshot snapshot, int status, long ttftMs,
+                           long latencyMs) {
         UsageEvent event = new UsageEvent(
                 "static", sessionId(facts.userId()), facts.model(), facts.model(), config.name(),
-                0, 0, 0, 0, ttftMs, latencyMs, status, "home", Instant.now());
+                snapshot.inputTokens(), snapshot.outputTokens(),
+                snapshot.cacheCreationTokens(), snapshot.cacheReadTokens(),
+                ttftMs, latencyMs, status, "home", Instant.now());
         usageSink.accept(event);
+        metrics.usageEvent();
+    }
+
+    private static UsageSnapshot parseLenient(byte[] completeBody) {
+        try {
+            return JsonUsageParser.parse(completeBody);
+        } catch (UncheckedIOException e) {
+            // Metering is best-effort on top of opaque pass-through bytes
+            // (D7): an unparseable provider body meters zeros rather than
+            // skipping the request's single usage event.
+            return UsageSnapshot.ZERO;
+        }
     }
 
     private static String sessionId(String userId) {
@@ -142,9 +195,5 @@ public final class MessagesHandler implements HttpHandler {
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(body);
         }
-    }
-
-    private static String toJsonLine(UsageEvent event) {
-        return llm.gateway.UsageJson.serialize(event);
     }
 }
