@@ -44,6 +44,9 @@ LLM_ADMIN_TOKEN=$ADMIN_TOKEN $LLM --url http://127.0.0.1:31081 team create --nam
 LLM_ADMIN_TOKEN=$ADMIN_TOKEN $LLM --url http://127.0.0.1:31081 key create --team personal --models '*'
 ```
 
+Re-run note: `team create` exits 1 with `error 409 conflict` if the team
+already exists — skip it and continue with `key create`.
+
 Copy the printed key — `key: sk-llm-…  (store it now — shown once)` — it is
 stored only as a SHA-256 hash afterwards (D11). `--models '*'` allows every
 model; add `--daily-budget <dollars>` or `--rpm <n>` for caps. `llm keys` lists
