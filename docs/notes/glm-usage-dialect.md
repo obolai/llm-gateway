@@ -25,22 +25,25 @@ default `GLM_BASE_URL` = https://api.z.ai/api/anthropic) plus gateway live logs.
 
 ## Turn 2 cache behavior
 
-- Identical prefix with `cache_control: {"type": "ephemeral"}` on the system
-  block: turn 2 `input_tokens` unchanged (24), `cache_read_input_tokens` 0.
-- **The probe could not have shown a cache hit**: its prefix (~24 tokens) is
-  far below any provider's minimum cacheable prefix (Anthropic requires
-  >=1024 tokens before a breakpoint can hit; z.ai's caching follows the same
-  shape). The 0 is expected at this size, NOT evidence that GLM lacks prompt
-  caching — the `cache_read_input_tokens` field being present at all says the
-  reporting path exists.
-- Verification path: after the 1ec6a1e parser fix is deployed, real Claude
-  Code traffic through the gateway (multi-K-token prefixes resent every turn)
-  is the proper experiment — `cacheReadTokens > 0` in the gateway usage lines
-  on turn 2+ of a session proves caching end-to-end. A controlled variant is
-  the same probe with a >=1024-token filler system block.
-- Conclusion for the cache-hit e2e gating test: unchanged — assert
-  golden-bytes byte-fidelity (provider-agnostic); a cache-read assertion
-  belongs only where/when the provider reports it at realistic prefix sizes.
+- Probe turns (~24-token prefix): `cache_read_input_tokens` 0 — expected, the
+  prefix is below the cache threshold (see below). NOT evidence of absent
+  caching.
+- **GLM prompt caching is real, automatic, and frequent — confirmed from
+  genie-agent transcripts** (74 real multi-turn exchanges against
+  `open.bigmodel.cn/api/anthropic`, 2026-10-25..27): 52/74 responses carried
+  `cache_read_input_tokens > 0`, max 6,720, typical 1,536–1,728 (all
+  multiples of 64 — block-granular). **Zero requests carried `cache_control`
+  breakpoints** — caching is server-side and automatic by prefix, no explicit
+  breakpoints required. `cache_creation_input_tokens` never appears.
+- Usage semantics match Anthropic: `input_tokens` counts only the uncached
+  portion (observed input 23 + cache_read 1600 in one exchange).
+- Implication for D7/byte-fidelity: with automatic prefix caching, ANY body
+  re-serialization silently kills cache hits on every request — breakpoints
+  or not. The golden-bytes gate protects exactly this.
+- Conclusion for the cache-hit e2e gating test: it CAN run against GLM using
+  a realistic-size prefix (>=1K tokens, e.g. a filler system block, two turns)
+  — no cache_control needed. The default Claude Code traffic through the
+  gateway should show `cacheReadTokens > 0` from turn 2 onward.
 
 ## `metadata.user_id` shape (observed via gateway live logs)
 
