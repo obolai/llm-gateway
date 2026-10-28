@@ -7,6 +7,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,6 +20,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * Read-only Postgres lookup behind a 60s in-process cache (spec D4). Revocation
  * visibility is bounded by the TTL — accepted by the spec; the control plane
  * is the sole writer. Cache key is the token's sha-256 (never the plaintext).
+ * Expired entries are swept on each cache miss (bounding memory to active
+ * tokens), and failed lookups are never cached, so an outage neither leaks
+ * memory nor outlives recovery.
  */
 public final class PostgresKeyPolicySource implements KeyPolicySource {
 
@@ -55,12 +59,29 @@ public final class PostgresKeyPolicySource implements KeyPolicySource {
         if (cached != null && now.isBefore(cached.expiresAt())) {
             return cached.policy();
         }
-        Optional<KeyPolicy> policy = query(hash);
+        Optional<KeyPolicy> policy;
+        try {
+            policy = query(hash);
+        } catch (SQLException e) {
+            // fail-closed: an unreachable DB authenticates nothing (D11); the
+            // failure is NOT cached so recovery is visible on the next lookup
+            System.err.println("policy lookup failed — fail-closed: " + e.getMessage());
+            return Optional.empty();
+        }
+        sweepExpired(now);
         cache.put(hash, new Cached(policy, now.plus(TTL)));
         return policy;
     }
 
-    private Optional<KeyPolicy> query(String keyHash) {
+    private void sweepExpired(Instant now) {
+        cache.values().removeIf(cached -> !now.isBefore(cached.expiresAt()));
+    }
+
+    int cacheSize() {
+        return cache.size();
+    }
+
+    private Optional<KeyPolicy> query(String keyHash) throws SQLException {
         String sql = "SELECT k.id, k.team_id, t.name, k.model_allowlist, k.daily_budget_cents, "
                 + "k.rpm_limit, k.revoked_at FROM keys k JOIN teams t ON t.id = k.team_id "
                 + "WHERE k.key_hash = ?";
@@ -80,9 +101,6 @@ public final class PostgresKeyPolicySource implements KeyPolicySource {
                         rs.getLong("id"), rs.getLong("team_id"), rs.getString("name"),
                         allowlist, rs.getLong("daily_budget_cents"), rs.getInt("rpm_limit"), false));
             }
-        } catch (Exception e) {
-            // fail-closed: an unreachable DB authenticates nothing (D11)
-            return Optional.empty();
         }
     }
 

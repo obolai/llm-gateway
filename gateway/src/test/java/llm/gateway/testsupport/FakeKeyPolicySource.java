@@ -22,6 +22,9 @@ public final class FakeKeyPolicySource implements KeyPolicySource {
 
     @Override
     public Optional<KeyPolicy> lookup(String bearerToken) {
+        if (bearerToken == null) {
+            return Optional.empty();
+        }
         return Optional.ofNullable(policies.get(bearerToken));
     }
 }

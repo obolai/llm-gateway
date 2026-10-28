@@ -13,7 +13,6 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -26,7 +25,10 @@ class PostgresKeyPolicySourceTest {
     // The cache/revocation test owns its own key so it never depends on test order.
     private static final String CACHE_TOKEN = "sk-llm-pgtest-2";
     private static final String CACHE_HASH = sha256(CACHE_TOKEN);
-    private static final AtomicInteger DB_HITS = new AtomicInteger();
+    // The sweep test's second token: CACHE_TOKEN's row is revoked by the cache
+    // test (persistently, same container), so it cannot play that role here.
+    private static final String SWEEP_TOKEN = "sk-llm-pgtest-3";
+    private static final String SWEEP_HASH = sha256(SWEEP_TOKEN);
 
     private static String sha256(String s) {
         try {
@@ -59,7 +61,7 @@ class PostgresKeyPolicySourceTest {
                     "INSERT INTO teams(name) VALUES ('gw-test') ON CONFLICT (name) DO NOTHING")) {
                 st.executeUpdate();
             }
-            for (String hash : List.of(HASH, CACHE_HASH)) {
+            for (String hash : List.of(HASH, CACHE_HASH, SWEEP_HASH)) {
                 try (PreparedStatement st = c.prepareStatement(
                         "INSERT INTO keys(key_hash, team_id, model_allowlist) "
                                 + "SELECT ?, id, 'glm-4.6, deepseek-chat' FROM teams WHERE name = 'gw-test' "
@@ -107,6 +109,27 @@ class PostgresKeyPolicySourceTest {
         revokeKey();
         clock.advance(Duration.ofSeconds(31));
         assertFalse(source.lookup(CACHE_TOKEN).isPresent(), "after TTL: revocation visible");
+    }
+
+    @Test
+    void unreachableDbFailsClosedWithoutCachingTheFailure() {
+        PostgresKeyPolicySource source = new PostgresKeyPolicySource(
+                "jdbc:postgresql://127.0.0.1:1/none", "x", "x");
+        assertFalse(source.lookup(TOKEN).isPresent());
+        assertEquals(0, source.cacheSize(), "exception-empty must not be cached");
+    }
+
+    @Test
+    void expiredEntriesAreSweptOnTheNextCacheMiss() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-10-28T10:00:00Z"));
+        PostgresKeyPolicySource source = new PostgresKeyPolicySource(
+                TestPg.PG.getJdbcUrl(), TestPg.PG.getUsername(), TestPg.PG.getPassword(), clock);
+
+        assertTrue(source.lookup(TOKEN).isPresent());
+        assertEquals(1, source.cacheSize());
+        clock.advance(Duration.ofSeconds(61));
+        assertTrue(source.lookup(SWEEP_TOKEN).isPresent());
+        assertEquals(1, source.cacheSize(), "expired entry swept when the next entry is added");
     }
 
     private static void revokeKey() {
