@@ -5,6 +5,7 @@ import llm.control.db.Database;
 import llm.control.db.KeyRepository;
 import llm.control.db.Migrations;
 import llm.control.db.TeamRepository;
+import llm.control.db.UsageRepository;
 import llm.control.AdminServer;
 
 /** Env: LLM_ADMIN_PORT (8081), LLM_ADMIN_TOKEN (required), LLM_PG_URL/USER/PASSWORD (required). */
@@ -16,7 +17,8 @@ public final class AdminMain {
         new Migrations(db).run();
         int port = Integer.parseInt(env("LLM_ADMIN_PORT", "8081"));
         AdminServer server = new AdminServer(port, token,
-                new TeamRepository(db), new KeyRepository(db), new AuditRepository(db));
+                new TeamRepository(db), new KeyRepository(db), new AuditRepository(db),
+                new UsageRepository(db));
         System.out.println("llm-admin listening on " + port);
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
         Thread.currentThread().join();

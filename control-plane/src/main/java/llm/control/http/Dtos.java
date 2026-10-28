@@ -1,6 +1,7 @@
 package llm.control.http;
 
 import java.util.List;
+import java.util.Map;
 
 /** Admin API wire records. Key hashes never appear here (D11). */
 public final class Dtos {
@@ -21,7 +22,8 @@ public final class Dtos {
     public record TeamView(long teamId, String name, long monthlyBudgetCents) {
     }
 
-    public record UsageView(List<String> events) {
+    /** Raw usage_events rows (column name → value), serialized as JSON objects with ISO instants. */
+    public record UsageView(List<Map<String, Object>> events) {
     }
 
     private Dtos() {

@@ -8,6 +8,7 @@ import llm.control.db.KeyRow;
 import llm.control.db.Team;
 import llm.control.db.TeamRepository;
 import llm.control.db.UncheckedSQLException;
+import llm.control.db.UsageRepository;
 import llm.control.http.AdminJson;
 import llm.control.http.Dtos.CreatedKey;
 import llm.control.http.Dtos.CreateKeyRequest;
@@ -20,6 +21,7 @@ import llm.control.http.GenieErrors;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -44,9 +46,10 @@ public final class AdminServer implements AutoCloseable {
     private final TeamRepository teams;
     private final KeyRepository keys;
     private final AuditRepository audit;
+    private final UsageRepository usage;
 
     public AdminServer(int port, String adminToken, TeamRepository teams,
-                       KeyRepository keys, AuditRepository audit) throws IOException {
+                       KeyRepository keys, AuditRepository audit, UsageRepository usage) throws IOException {
         // Null when unconfigured: a blank token must not authenticate anything
         // (fail-closed, D11 — same contract as the gateway authenticator).
         this.expectedBearer = adminToken == null || adminToken.isBlank()
@@ -55,6 +58,7 @@ public final class AdminServer implements AutoCloseable {
         this.teams = teams;
         this.keys = keys;
         this.audit = audit;
+        this.usage = usage;
         server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/", this::handle);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -238,10 +242,30 @@ public final class AdminServer implements AutoCloseable {
     }
 
     private void usage(HttpExchange exchange) throws IOException {
-        // usage_events is written only by the phase-6 metering consumer (D10),
-        // so it is empty until that lands; reported as-is, never fabricated.
-        // team/day filters arrive with the phase-6 report shaping.
-        respond(exchange, 200, AdminJson.MAPPER.writeValueAsBytes(new UsageView(List.of())));
+        Map<String, String> params = query(exchange.getRequestURI().getRawQuery());
+        try {
+            List<Map<String, Object>> events = usage.recent(params.get("team"), params.get("day"));
+            respond(exchange, 200, AdminJson.MAPPER.writeValueAsBytes(new UsageView(events)));
+        } catch (IllegalArgumentException e) {
+            respond(exchange, 400, GenieErrors.error(400, "invalid_request", e.getMessage(),
+                    "day must be an ISO date like 2026-10-27; team is an exact team name"));
+        }
+    }
+
+    /** Decodes "a=1&b=two" into an immutable map; pairs without '=' are ignored. */
+    private static Map<String, String> query(String rawQuery) {
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> params = new HashMap<>();
+        for (String pair : rawQuery.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) {
+                params.put(URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8),
+                        URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8));
+            }
+        }
+        return Map.copyOf(params);
     }
 
     /** Parses and validates the body; on malformed JSON responds 400 and returns null. */

@@ -6,6 +6,7 @@ import llm.control.db.Migrations;
 import llm.control.db.TeamRepository;
 import llm.control.db.TestPg;
 import llm.control.db.AuditRepository;
+import llm.control.db.UsageRepository;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,7 +37,8 @@ class AdminServerTest {
     static void boot() throws Exception {
         new Migrations(DB).run();
         server = new AdminServer(0, TOKEN,
-                new TeamRepository(DB), new KeyRepository(DB), new AuditRepository(DB));
+                new TeamRepository(DB), new KeyRepository(DB), new AuditRepository(DB),
+                new UsageRepository(DB));
         base = server.baseUrl();
     }
 
@@ -148,6 +152,64 @@ class AdminServerTest {
         // T3's deferred check: prove the rows exist, not just that nothing threw.
         assertEquals(List.of("team.create"), auditActions("team:" + teamId));
         assertEquals(List.of("key.create", "key.revoke"), auditActions("key:" + keyId));
+    }
+
+    @Test
+    void usageReportsRealLedgerRows() throws Exception {
+        // Empty ledger → 200 + empty events via a real SELECT, not a hardcoded list.
+        HttpResponse<String> empty = call("GET", "/usage", null, true);
+        assertEquals(200, empty.statusCode());
+        assertTrue(empty.body().contains("\"events\":[]"), empty.body());
+
+        String team = "ledger-" + System.nanoTime();
+        long teamId = Long.parseLong(call("POST", "/teams",
+                "{\"name\":\"" + team + "\",\"monthlyBudgetCents\":0}", true)
+                .body().replaceAll(".*\"teamId\":(\\d+).*", "$1"));
+        long keyId = Long.parseLong(call("POST", "/keys",
+                "{\"team\":\"" + team + "\",\"models\":[\"glm-4.6\"],\"dailyBudgetCents\":0,\"rpmLimit\":0}", true)
+                .body().replaceAll(".*\"keyId\":(\\d+).*", "$1"));
+        insertUsageRow(keyId, teamId);
+
+        HttpResponse<String> usage = call("GET", "/usage?team=" + team, null, true);
+        assertEquals(200, usage.statusCode());
+        // Column names must match the schema exactly, ttft_ms stays null.
+        assertTrue(usage.body().contains("\"logical_model\":\"glm-4.6\""), usage.body());
+        assertTrue(usage.body().contains("\"input_tokens\":7"), usage.body());
+        assertTrue(usage.body().contains("\"cache_read_input_tokens\":3"), usage.body());
+        assertTrue(usage.body().contains("\"cost_micros\":123"), usage.body());
+        assertTrue(usage.body().contains("\"ttft_ms\":null"), usage.body());
+        assertTrue(usage.body().contains("\"ts\":\"2026-10-27T12:00:00"), usage.body());
+
+        // Filters compose: exact team, UTC day window; misses return empty.
+        assertTrue(call("GET", "/usage?team=" + team + "&day=2026-10-27", null, true)
+                .body().contains("\"input_tokens\":7"));
+        assertTrue(call("GET", "/usage?team=" + team + "&day=2026-10-26", null, true)
+                .body().contains("\"events\":[]"));
+        assertTrue(call("GET", "/usage?team=no-such-team", null, true)
+                .body().contains("\"events\":[]"));
+
+        HttpResponse<String> badDay = call("GET", "/usage?day=not-a-date", null, true);
+        assertEquals(400, badDay.statusCode());
+        assertTrue(badDay.body().contains("\"hint\""), badDay.body());
+    }
+
+    /** Seeds one ledger row with a fixed ts so the day filter is deterministic. */
+    private static void insertUsageRow(long keyId, long teamId) {
+        DB.withConnection(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO usage_events(key_id, team_id, session_id, logical_model, provider_model, "
+                            + "provider, input_tokens, output_tokens, cache_creation_input_tokens, "
+                            + "cache_read_input_tokens, cost_micros, price_book_version, ttft_ms, "
+                            + "latency_ms, status, route_reason, ts) "
+                            + "VALUES (?, ?, 'sess-1', 'glm-4.6', 'glm-4.6', 'glm', 7, 11, 0, 3, 123, "
+                            + "'v1', NULL, 456, 200, 'test', ?)")) {
+                ps.setLong(1, keyId);
+                ps.setLong(2, teamId);
+                ps.setTimestamp(3, Timestamp.from(Instant.parse("2026-10-27T12:00:00Z")));
+                ps.executeUpdate();
+                return null;
+            }
+        });
     }
 
     private static List<String> auditActions(String entity) {
