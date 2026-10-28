@@ -113,36 +113,42 @@ public final class MessagesHandler implements HttpHandler {
                     exchange.getResponseHeaders().put(name, values);
                 }
             });
-            exchange.sendResponseHeaders(status, 0);
             boolean stream = facts.stream();
-            if (stream) {
-                metrics.streamsActive(true);
-            }
             SseTeeParser sseTee = new SseTeeParser();
             ByteArrayOutputStream fullBody = stream ? null : new ByteArrayOutputStream();
-            try (InputStream in = result.body(); OutputStream out = exchange.getResponseBody()) {
-                byte[] chunk = new byte[COPY_BUFFER];
-                int n;
-                while ((n = in.read(chunk)) != -1) {
-                    if (ttftMs < 0) {
-                        ttftMs = elapsedMs(start);
-                    }
-                    out.write(chunk, 0, n);
-                    out.flush();
-                    if (stream) {
-                        sseTee.feed(chunk, n);
-                    } else {
-                        fullBody.write(chunk, 0, n);
-                    }
-                }
-            } catch (IOException e) {
-                // Either side dropped mid-stream, after the status line was
-                // already sent — nothing can be added to the response. Fall
-                // through and meter whatever the tee captured so the request
-                // still ends with exactly one usage event.
-            } finally {
+            // The provider body is the outermost resource: when the client
+            // vanished before the status line could be written, closing it
+            // here is what returns the provider connection to the pool —
+            // otherwise it is orphaned until GC.
+            try (InputStream in = result.body()) {
+                exchange.sendResponseHeaders(status, 0);
                 if (stream) {
-                    metrics.streamsActive(false);
+                    metrics.streamsActive(true);
+                }
+                try (OutputStream out = exchange.getResponseBody()) {
+                    byte[] chunk = new byte[COPY_BUFFER];
+                    int n;
+                    while ((n = in.read(chunk)) != -1) {
+                        if (ttftMs < 0) {
+                            ttftMs = elapsedMs(start);
+                        }
+                        out.write(chunk, 0, n);
+                        out.flush();
+                        if (stream) {
+                            sseTee.feed(chunk, n);
+                        } else {
+                            fullBody.write(chunk, 0, n);
+                        }
+                    }
+                } catch (IOException e) {
+                    // Either side dropped mid-stream, after the status line was
+                    // already sent — nothing can be added to the response. Fall
+                    // through and meter whatever the tee captured so the request
+                    // still ends with exactly one usage event.
+                } finally {
+                    if (stream) {
+                        metrics.streamsActive(false);
+                    }
                 }
             }
             snapshot = stream ? sseTee.snapshot() : parseLenient(fullBody.toByteArray());

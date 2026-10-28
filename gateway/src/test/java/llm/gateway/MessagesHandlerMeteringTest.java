@@ -7,12 +7,15 @@ import com.sun.net.httpserver.HttpPrincipal;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.StaticKeyAuthenticator;
 import llm.gateway.proxy.AnthropicProviderClient;
+import llm.gateway.proxy.ProviderClient;
 import llm.gateway.proxy.ProviderConfig;
+import llm.gateway.proxy.ProviderResult;
 import llm.gateway.testsupport.FakeProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -21,6 +24,8 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -55,11 +60,16 @@ class MessagesHandlerMeteringTest {
                 "{\"usage\":{\"input_tokens\":33,\"output_tokens\":12}}");
         Metrics metrics = new Metrics();
         List<UsageEvent> events = new ArrayList<>();
-        MessagesHandler handler = handler(provider.baseUri().resolve("/v1/messages"), metrics, events);
+        CloseTrackingProviderClient client =
+                new CloseTrackingProviderClient(new AnthropicProviderClient());
+        MessagesHandler handler =
+                handler(provider.baseUri().resolve("/v1/messages"), client, metrics, events);
 
         IOException broken = assertThrows(IOException.class, () -> handler.handle(
                 StubExchange.post("{\"model\":\"glm-4.6\",\"messages\":[]}", "client vanished")));
         assertEquals("client vanished", broken.getMessage());
+        assertEquals(1, client.streamCloses(),
+                "provider body must be closed even when the client vanished before headers");
 
         assertEquals(1, events.size());
         UsageEvent event = events.get(0);
@@ -92,12 +102,50 @@ class MessagesHandlerMeteringTest {
     }
 
     private static MessagesHandler handler(URI endpoint, Metrics metrics, List<UsageEvent> events) {
+        return handler(endpoint, new AnthropicProviderClient(), metrics, events);
+    }
+
+    private static MessagesHandler handler(URI endpoint, ProviderClient client,
+                                           Metrics metrics, List<UsageEvent> events) {
         return new MessagesHandler(
                 new StaticKeyAuthenticator(STATIC_KEY),
                 new ProviderConfig("glm", endpoint, "provider-key"),
-                new AnthropicProviderClient(),
+                client,
                 metrics,
                 events::add);
+    }
+
+    /**
+     * Decorates the southbound client so tests can observe whether the
+     * provider body stream is closed on every exit path, not just the
+     * happy one — an orphaned JDK response stream holds its connection
+     * out of the pool until GC.
+     */
+    private static final class CloseTrackingProviderClient implements ProviderClient {
+
+        private final ProviderClient delegate;
+        private final AtomicInteger closes = new AtomicInteger();
+
+        CloseTrackingProviderClient(ProviderClient delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public ProviderResult send(URI endpoint, byte[] body, Map<String, String> forwardHeaders) {
+            ProviderResult result = delegate.send(endpoint, body, forwardHeaders);
+            InputStream tracked = new FilterInputStream(result.body()) {
+                @Override
+                public void close() throws IOException {
+                    closes.incrementAndGet();
+                    super.close();
+                }
+            };
+            return new ProviderResult(result.status(), result.headers(), tracked);
+        }
+
+        int streamCloses() {
+            return closes.get();
+        }
     }
 
     private static void assertSingleRequestIncrement(Metrics metrics, String status) {
