@@ -1,4 +1,5 @@
 import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
+import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins { base }
 
@@ -26,12 +27,24 @@ subprojects {
         "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
     }
 
-    tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
+    // Wiring classes are exercised by make smoke-lite, not unit tests. JaCoCo
+    // BUNDLE-rule excludes match the bundle name, not class names, so the
+    // exclusion is a classDirectories filter — applied to report and gate
+    // alike so their numbers always agree.
+    val wiringClasses = listOf("llm/gateway/Main.class", "llm/gateway/HttpGatewayServer*.class")
+
+    tasks.withType<JacocoReport>().configureEach {
+        classDirectories.setFrom(files(classDirectories.files.map {
+            fileTree(it) { exclude(wiringClasses) }
+        }))
+    }
+    tasks.withType<JacocoCoverageVerification>().configureEach {
+        classDirectories.setFrom(files(classDirectories.files.map {
+            fileTree(it) { exclude(wiringClasses) }
+        }))
         violationRules {
             rule {
                 limit { minimum = "0.80".toBigDecimal() }
-                // Wiring classes are exercised by make smoke-lite, not unit tests
-                excludes = listOf("llm.gateway.Main", "llm.gateway.HttpGatewayServer")
             }
         }
     }
