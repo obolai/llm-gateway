@@ -799,7 +799,7 @@ class FakeProviderTest {
         FakeProvider.CapturedRequest captured = provider.capturedRequests().get(0);
         assertEquals("/v1/messages", captured.path());
         assertArrayEquals(payload, captured.body());
-        assertTrue(captured.headers().get("Authorization").contains("provider-key"));
+        assertTrue(captured.headers().get("Authorization").contains("Bearer provider-key"));
     }
 
     @Test
