@@ -5,14 +5,15 @@ import java.security.MessageDigest;
 
 /**
  * Phase-1 stand-in for virtual keys (spec build-order step 2): one static key
- * from the environment, constant-time compared, fail-closed when unconfigured.
+ * from the environment, constant-time compared, fail-closed when unconfigured
+ * (null or blank — a set-but-empty env var must not authenticate anything).
  */
 public final class StaticKeyAuthenticator {
 
     private final byte[] expected;
 
     public StaticKeyAuthenticator(String configuredKey) {
-        this.expected = configuredKey == null
+        this.expected = (configuredKey == null || configuredKey.isBlank())
                 ? null
                 : configuredKey.getBytes(StandardCharsets.UTF_8);
     }

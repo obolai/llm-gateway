@@ -25,4 +25,9 @@ class StaticKeyAuthenticatorTest {
     void failsClosedWhenNoKeyConfigured() {
         assertFalse(new StaticKeyAuthenticator(null).authenticate("Bearer anything"));
     }
+
+    @Test
+    void failsClosedWhenKeyConfiguredBlank() {
+        assertFalse(new StaticKeyAuthenticator("").authenticate("Bearer "));
+    }
 }
