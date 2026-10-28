@@ -17,6 +17,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -37,7 +38,8 @@ class GatewayStreamingTest {
     private FakeProvider provider;
     private HttpGatewayServer gateway;
     private Metrics metrics;
-    private final List<UsageEvent> events = new ArrayList<>();
+    // Written by gateway handler threads, polled by the test thread.
+    private final List<UsageEvent> events = Collections.synchronizedList(new ArrayList<>());
 
     @AfterEach
     void stop() throws IOException {
@@ -87,7 +89,9 @@ class GatewayStreamingTest {
             Thread.sleep(10);
         }
         assertEquals(expected, events.size());
-        return List.copyOf(events);
+        synchronized (events) {
+            return List.copyOf(events);
+        }
     }
 
     @Test

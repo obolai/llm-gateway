@@ -34,7 +34,8 @@ import java.util.function.Consumer;
  * emit usage. The forwarded body is the exact byte array that arrived.
  *
  * <p>Every request that reaches the provider call — success, provider
- * unavailable, or a connection dropping mid-stream — ends with exactly one
+ * unavailable, a connection dropping mid-stream, or a response that can no
+ * longer be written because the client vanished — ends with exactly one
  * emitted {@link UsageEvent} and one {@code metrics.request(status)}
  * increment. Token counts come from the SSE tee (streaming) or the complete
  * body (non-streaming); both are zero when no bytes ever arrived. Rejections
@@ -97,7 +98,7 @@ public final class MessagesHandler implements HttpHandler {
 
         long start = System.nanoTime();
         long ttftMs = -1;
-        int status;
+        int status = 502; // intended status if we never learn the provider's
         UsageSnapshot snapshot = UsageSnapshot.ZERO;
         try {
             Map<String, String> forwardHeaders = new HashMap<>(ForwardHeaders.build(exchange.getRequestHeaders()));
@@ -146,12 +147,17 @@ public final class MessagesHandler implements HttpHandler {
             }
             snapshot = stream ? sseTee.snapshot() : parseLenient(fullBody.toByteArray());
         } catch (ProviderUnavailableException e) {
-            respond(exchange, 502, AnthropicErrors.apiError("provider unreachable"));
             status = 502;
+            respondQuietly(exchange, 502, AnthropicErrors.apiError("provider unreachable"));
             // snapshot stays ZERO: no bytes ever arrived from the provider.
+        } finally {
+            // Exactly-once metering for every request that reached the forward
+            // attempt, even when the response could not be written (client
+            // vanished mid-call, provider unreachable, socket died) — the
+            // client is gone, but the meter must not be.
+            metrics.request(status);
+            emitUsage(facts, snapshot, status, ttftMs, elapsedMs(start));
         }
-        metrics.request(status);
-        emitUsage(facts, snapshot, status, ttftMs, elapsedMs(start));
     }
 
     private void emitUsage(RequestFacts facts, UsageSnapshot snapshot, int status, long ttftMs,
@@ -194,6 +200,15 @@ public final class MessagesHandler implements HttpHandler {
         exchange.sendResponseHeaders(status, body.length);
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(body);
+        }
+    }
+
+    private void respondQuietly(HttpExchange exchange, int status, byte[] body) {
+        try {
+            respond(exchange, status, body);
+        } catch (IOException e) {
+            // The client is already gone; the request is still metered by
+            // handle()'s finally, so this write failure needs no propagation.
         }
     }
 }
