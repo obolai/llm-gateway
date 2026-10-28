@@ -25,7 +25,7 @@ deploy: ## installDist -> image -> kind load -> apply -k -> rollout -> smoke-lit
 	docker build -t $(IMG) .
 	kind load docker-image $(IMG) --name llm
 	rm -rf build/k8s && cp -R deploy build/k8s
-	sed -i '' -E 's/newTag: .*/newTag: "$(COMMIT)"/' build/k8s/overlays/kind/kustomization.yaml
+	perl -pi -e 's/newTag: .*/newTag: "$(COMMIT)"/' build/k8s/overlays/kind/kustomization.yaml
 	kubectl apply -k build/k8s/overlays/kind
 	kubectl -n llm rollout status deployment/gateway --timeout=120s
 	$(MAKE) smoke-lite

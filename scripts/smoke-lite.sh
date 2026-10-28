@@ -39,6 +39,13 @@ grep -q "event: message_stop" /tmp/llm-smoke-stream.txt
 echo "stream OK"
 
 echo "== /metrics"
-curl -fsS "$BASE/metrics" | grep -E "^gateway_requests_total\{status=\"200\"\}" || {
-  echo "metrics missing request counters"; exit 1; }
+# The NodePort load-balances each curl to a random replica, so per-replica
+# counters observed here are not the counters that served the calls above.
+# Assert what every replica exposes uniformly: the counter's TYPE line and
+# the streams gauge back at 0 now that both calls have completed.
+METRICS="$(curl -fsS "$BASE/metrics")"
+grep -q "^# TYPE gateway_requests_total counter$" <<<"$METRICS" || {
+  echo "metrics missing gateway_requests_total counter"; exit 1; }
+grep -q "^gateway_streams_active 0$" <<<"$METRICS" || {
+  echo "metrics missing gateway_streams_active 0"; exit 1; }
 echo "smoke-lite green"
