@@ -1,5 +1,6 @@
 package llm.gateway;
 
+import llm.contract.UsageJson;
 import llm.gateway.auth.StaticKeyAuthenticator;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;

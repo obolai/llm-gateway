@@ -3,6 +3,7 @@ package llm.gateway;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import llm.contract.UsageEvent;
+import llm.contract.UsageJson;
 import llm.gateway.auth.StaticKeyAuthenticator;
 import llm.gateway.body.RequestBodyTee;
 import llm.gateway.body.RequestFacts;
