@@ -1,0 +1,7 @@
+FROM eclipse-temurin:25-jre
+WORKDIR /app
+# installDist writes to build/install/<applicationName> — the control-plane's
+# applicationName is "llm-admin" (the bin/ script name), not the module name.
+COPY control-plane/build/install/llm-admin/ ./
+EXPOSE 8081
+ENTRYPOINT ["bin/llm-admin"]

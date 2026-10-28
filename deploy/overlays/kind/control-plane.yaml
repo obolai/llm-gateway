@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: control-plane
+  labels: { app: control-plane }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: control-plane } }
+  template:
+    metadata: { labels: { app: control-plane } }
+    spec:
+      containers:
+        - name: control-plane
+          image: llm/control-plane
+          ports: [ { containerPort: 8081 } ]
+          env:
+            - name: LLM_ADMIN_PORT
+              value: "8081"
+            - name: LLM_ADMIN_TOKEN
+              valueFrom: { secretKeyRef: { name: llm-secrets, key: llm-admin-token } }
+            - name: LLM_PG_URL
+              value: "jdbc:postgresql://postgres:5432/llm"
+            - name: LLM_PG_USER
+              value: "postgres"
+            - name: LLM_PG_PASSWORD
+              valueFrom: { secretKeyRef: { name: llm-secrets, key: db-password } }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8081 }
+            initialDelaySeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata: { name: control-plane }
+spec:
+  # 31081 is a dev-cluster localhost-only mapping (kind extraPortMappings);
+  # the production seam is an internal load balancer, not a public NodePort.
+  type: NodePort
+  selector: { app: control-plane }
+  ports:
+    - port: 80
+      targetPort: 8081
+      nodePort: 31081

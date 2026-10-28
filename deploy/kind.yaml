@@ -7,3 +7,6 @@ nodes:
       - containerPort: 30080
         hostPort: 30080
         protocol: TCP
+      - containerPort: 31081
+        hostPort: 31081
+        protocol: TCP

@@ -1,7 +1,8 @@
 COMMIT := $(shell git rev-parse --short HEAD)
 IMG := llm/gateway:$(COMMIT)
+IMG_CP := llm/control-plane:$(COMMIT)
 
-.PHONY: help up down deploy smoke-lite test build db-forward
+.PHONY: help up down deploy smoke-lite test build db-forward admin-forward
 
 help:
 	@grep -E '^[a-z-]+:.*#' Makefile | sed 's/:.*#/#/'
@@ -13,6 +14,7 @@ up:     ## kind create + postgres/redis (infra base only; never touches a deploy
 	kubectl -n llm create secret generic llm-secrets \
 	  --from-literal=db-password="$${LLM_DB_PASSWORD:-llm-dev}" \
 	  --from-literal=gateway-static-key="$${GATEWAY_STATIC_KEY:-$$(openssl rand -hex 24)}" \
+	  --from-literal=llm-admin-token="$${LLM_ADMIN_TOKEN:-$$(openssl rand -hex 24)}" \
 	  --from-literal=glm-api-key="$${GLM_API_KEY:?GLM_API_KEY must be set}" \
 	  --dry-run=client -o yaml | kubectl apply -f -
 	kubectl apply -k deploy/base
@@ -22,12 +24,16 @@ down:   ## delete cluster
 	kind delete cluster --name llm
 deploy: ## installDist -> image -> kind load -> apply -k -> rollout -> smoke-lite
 	./gradlew :gateway:installDist
+	./gradlew :control-plane:installDist
 	docker build -t $(IMG) .
+	docker build -t $(IMG_CP) -f Dockerfile.control-plane .
 	kind load docker-image $(IMG) --name llm
+	kind load docker-image $(IMG_CP) --name llm
 	mkdir -p build && rm -rf build/k8s && cp -R deploy build/k8s
 	perl -pi -e 's/newTag: .*/newTag: "$(COMMIT)"/' build/k8s/overlays/kind/kustomization.yaml
 	kubectl apply -k build/k8s/overlays/kind
 	kubectl -n llm rollout status deployment/gateway --timeout=120s
+	kubectl -n llm rollout status deployment/control-plane --timeout=120s
 	$(MAKE) smoke-lite
 smoke-lite:  ## end-to-end smoke through the kind NodePort (real token chain)
 	./scripts/smoke-lite.sh
@@ -41,3 +47,5 @@ db-forward:  ## port-forward pg+redis to localhost (ctrl-c stops)
 	kubectl -n llm port-forward svc/postgres 5432:5432 & \
 	kubectl -n llm port-forward svc/redis 6379:6379 & \
 	wait
+admin-forward:  ## port-forward admin api to :8081 (ctrl-c stops)
+	kubectl -n llm port-forward svc/control-plane 8081:80

@@ -1,6 +1,9 @@
 namespace: llm
 resources:
   - gateway.yaml
+  - control-plane.yaml
 images:
   - name: llm/gateway
+    newTag: "0000000"
+  - name: llm/control-plane
     newTag: "0000000"

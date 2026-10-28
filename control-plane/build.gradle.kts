@@ -7,10 +7,14 @@ application {
 
 // Second executable (bin/llm) — Gradle's documented multi-executable recipe:
 // an extra CreateStartScripts writing into the same scripts dir installDist copies.
+// CreateStartScripts maps each classpath entry to lib/<fileName>, so it needs
+// the jars installDist copies (jar output + runtime configuration), not the
+// source-set runtimeClasspath — that embeds the classes dirs as lib/main and
+// the generated script cannot load its main class.
 val cliStartScripts = tasks.register<CreateStartScripts>("cliStartScripts") {
     mainClass = "llm.control.LlmCli"
     applicationName = "llm"
-    classpath = sourceSets.main.get().runtimeClasspath
+    classpath = tasks.named<Jar>("jar").get().outputs.files + configurations.runtimeClasspath.get()
     outputDir = tasks.named<CreateStartScripts>("startScripts").get().outputDir
 }
 
