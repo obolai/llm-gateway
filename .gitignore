@@ -1,0 +1,14 @@
+# Claude Code local state
+.claude/settings.local.json
+.claude/worktrees/
+
+# Agent tooling
+.worktrees/
+.superpowers/
+
+# Gradle / IDE
+.gradle/
+build/
+.idea/
+*.iml
+.DS_Store
