@@ -192,7 +192,7 @@ Postgres (source of truth):
 
 - `keys(id, key_hash UNIQUE, team_id, model_allowlist, daily_budget_cents,
   rpm_limit, revoked_at, created_at)`
-- `teams(id, name, monthly_budget_cents)`
+- `teams(id, name, monthly_budget_cents, created_at)`
 - `usage_events(id, key_id, team_id, session_id, logical_model, provider_model,
   provider, input_tokens, output_tokens, cache_creation_input_tokens,
   cache_read_input_tokens, cost_micros, price_book_version, ttft_ms, latency_ms,
