@@ -4,12 +4,13 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpPrincipal;
+import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
-import llm.gateway.auth.StaticKeyAuthenticator;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.proxy.ProviderResult;
+import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -127,8 +128,10 @@ class MessagesHandlerMeteringTest {
 
     private static MessagesHandler handler(URI endpoint, ProviderClient client,
                                            Metrics metrics, List<UsageEvent> events) {
+        FakeKeyPolicySource policies = new FakeKeyPolicySource();
+        policies.put(STATIC_KEY, new KeyPolicy(1, 1, "metering", List.of("*"), 0, 0, false));
         return new MessagesHandler(
-                new StaticKeyAuthenticator(STATIC_KEY),
+                policies,
                 new ProviderConfig("glm", endpoint, "provider-key"),
                 client,
                 metrics,

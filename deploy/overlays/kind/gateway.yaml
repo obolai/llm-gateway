@@ -22,6 +22,14 @@ spec:
               value: "https://api.z.ai/api/anthropic"
             - name: GLM_API_KEY
               valueFrom: { secretKeyRef: { name: llm-secrets, key: glm-api-key } }
+            - name: LLM_AUTH_MODE
+              value: "postgres"
+            - name: LLM_PG_URL
+              value: "jdbc:postgresql://postgres:5432/llm"
+            - name: LLM_PG_USER
+              value: "postgres"
+            - name: LLM_PG_PASSWORD
+              valueFrom: { secretKeyRef: { name: llm-secrets, key: db-password } }
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
             initialDelaySeconds: 3

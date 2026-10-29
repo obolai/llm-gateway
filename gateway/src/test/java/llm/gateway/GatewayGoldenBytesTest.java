@@ -1,6 +1,6 @@
 package llm.gateway;
 
-import llm.gateway.auth.StaticKeyAuthenticator;
+import llm.gateway.auth.StaticKeyPolicySource;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.testsupport.FakeProvider;
@@ -50,9 +50,11 @@ class GatewayGoldenBytesTest {
 
     private void bootGateway(FakeProvider fake, String apiKey) throws IOException {
         ProviderConfig config = new ProviderConfig("glm", fake.baseUri().resolve("/v1/messages"), apiKey);
+        Metrics metrics = new Metrics();
         gateway = new HttpGatewayServer(0,
-                new MessagesHandler(new StaticKeyAuthenticator(STATIC_KEY), config, new AnthropicProviderClient()),
-                new Metrics());
+                new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), config,
+                        new AnthropicProviderClient(), metrics, event -> { }),
+                metrics);
     }
 
     @Test

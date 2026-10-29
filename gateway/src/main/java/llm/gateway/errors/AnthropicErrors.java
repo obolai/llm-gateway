@@ -44,4 +44,8 @@ public final class AnthropicErrors {
     public static byte[] apiError(String message) {
         return error("api_error", message);
     }
+
+    public static byte[] permissionDenied(String message) {
+        return error("permission_error", message);
+    }
 }
