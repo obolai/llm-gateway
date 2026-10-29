@@ -44,8 +44,8 @@ build:  ## all module builds
 db-forward:  ## port-forward pg+redis to localhost (ctrl-c stops)
 	@echo "forwarding :5432 :6379"
 	@trap 'kill $$(jobs -p) 2>/dev/null || true' INT TERM EXIT; \
-	kubectl -n llm port-forward svc/postgres 5432:5432 & \
-	kubectl -n llm port-forward svc/redis 6379:6379 & \
+	kubectl -n llm port-forward svc/postgres 15432:5432 & \
+	kubectl -n llm port-forward svc/redis 16379:6379 & \
 	wait
 admin-forward:  ## port-forward admin api to :8081 (ctrl-c stops)
 	kubectl -n llm port-forward svc/control-plane 8081:80

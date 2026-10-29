@@ -5,7 +5,7 @@ set -euo pipefail
 
 BASE="${LLM_PROXY_URL:-http://127.0.0.1:30080}"
 ADMIN="${LLM_ADMIN_URL:-http://127.0.0.1:31081}"
-MODEL="${GLM_MODEL:-glm-4.6}"
+MODEL="${GLM_MODEL:-glm-5.3}"
 TEAM="smoke-$(date +%s)"
 
 ADMIN_TOKEN="${LLM_ADMIN_TOKEN:-$(kubectl -n llm get secret llm-secrets -o jsonpath='{.data.llm-admin-token}' | base64 -d)}"
