@@ -7,3 +7,11 @@ images:
     newTag: "0000000"
   - name: llm/control-plane
     newTag: "0000000"
+# registry.yaml is copied into this tree by `make deploy` / `make policy` from
+# the canonical model-registry/registry.yaml — kustomize cannot load files
+# from outside its root, and a checked-in copy would drift from the file the
+# invariants test validates.
+configMapGenerator:
+  - name: model-registry
+    files:
+      - registry.yaml
