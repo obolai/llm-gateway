@@ -35,7 +35,7 @@ export ANTHROPIC_MODEL=<logical model, e.g. glm-4.6 or alias>
 
 | # | Decision | Rationale | Rejected alternative |
 |---|----------|-----------|---------------------|
-| D1 | One Anthropic-compatible choke point; north edge speaks Anthropic Messages API; south edge forwards byte-faithfully to DeepSeek `api.deepseek.com/anthropic` and GLM `api.z.ai/api/anthropic` | Both providers speak Anthropic natively — no translation layer; byte-fidelity preserves provider-side prompt caching (the dominant cost lever) | OpenAI-compatible normalization layer (re-serializes every body; translation becomes the product) |
+| D1 | One Anthropic-compatible choke point; north edge speaks Anthropic Messages API; south edge forwards byte-faithfully to DeepSeek `api.deepseek.com/anthropic` and GLM `open.bigmodel.cn/api/anthropic` | Both providers speak Anthropic natively — no translation layer; byte-fidelity preserves provider-side prompt caching (the dominant cost lever) | OpenAI-compatible normalization layer (re-serializes every body; translation becomes the product) |
 | D2 | Two services: `gateway` (data plane) and `control-plane` (admin API + metering consumer); the contract between them is Postgres + Redis schemas, never a synchronous API call | Production shape is the learning target; a control-plane outage can never affect serving; each service owns its writes | Single service (simpler but hides the boundary); gateway calling control-plane per request (extra hop + failure mode on the hot path) |
 | D3 | Java 25 (JDK 26 toolchain), plain JDK — virtual threads, `com.sun.net.httpserver`, `java.net.http.HttpClient`, Jackson; Gradle Kotlin DSL multi-module | Matches genie-agent conventions and repo rules (no frameworks, records, immutability-first); blocking streaming code is readable with virtual threads | Go (the source doc's neutral pick — but conventions don't transfer); LiteLLM (the doc's production buy — hollows out the learning) |
 | D4 | Gateway reads Postgres **read-only** for key policy, behind a 60s in-process cache; control-plane is the sole writer of keys/policies | Cache-miss path stays in-process + one DB read; matches the source doc's design | Gateway → control-plane lookup API on cache miss (latency + coupling on the hot path) |
@@ -61,7 +61,7 @@ gateway ×2 (Deployment, plain JDK, virtual threads)
   │            usage:events stream (XADD)
   ├── Postgres read-only: key policy lookup on cache miss
   ├── api.deepseek.com/anthropic   ─┐  byte-faithful forward,
-  └── api.z.ai/api/anthropic       ─┘  provider key from K8s Secret
+  └── open.bigmodel.cn/api/anthropic ─┘  provider key from K8s Secret
 
 control-plane (Deployment)
   ├── admin API: keys, teams, budgets, audit      (writes Postgres)

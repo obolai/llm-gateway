@@ -5,7 +5,7 @@
 set -euo pipefail
 
 KEY="${GLM_API_KEY:?GLM_API_KEY must be set}"
-BASE="${GLM_BASE_URL:-https://api.z.ai/api/anthropic}"
+BASE="${GLM_BASE_URL:-https://open.bigmodel.cn/api/anthropic}"
 MODEL="${GLM_MODEL:-glm-5.3}"
 
 BODY=$(cat <<EOF

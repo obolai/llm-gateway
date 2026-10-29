@@ -19,7 +19,7 @@ spec:
             - name: GATEWAY_STATIC_KEY
               valueFrom: { secretKeyRef: { name: llm-secrets, key: gateway-static-key } }
             - name: GLM_BASE_URL
-              value: "https://api.z.ai/api/anthropic"
+              value: "https://open.bigmodel.cn/api/anthropic"
             - name: GLM_API_KEY
               valueFrom: { secretKeyRef: { name: llm-secrets, key: glm-api-key } }
             - name: LLM_AUTH_MODE

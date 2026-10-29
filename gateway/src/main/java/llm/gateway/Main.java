@@ -30,7 +30,7 @@ public final class Main {
             System.err.println("FATAL: LLM_PG_PASSWORD not set in postgres mode — fail-closed (D11)");
         }
         ProviderConfig config = new ProviderConfig("glm",
-                URI.create(env("GLM_BASE_URL", "https://api.z.ai/api/anthropic") + "/v1/messages"),
+                URI.create(env("GLM_BASE_URL", "https://open.bigmodel.cn/api/anthropic") + "/v1/messages"),
                 apiKey);
         Metrics metrics = new Metrics();
         int port = Integer.parseInt(env("GATEWAY_PORT", "8080"));
