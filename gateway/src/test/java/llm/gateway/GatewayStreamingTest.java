@@ -4,8 +4,10 @@ import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
+import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.Fixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -63,8 +65,10 @@ class GatewayStreamingTest {
         policies.put(STATIC_KEY, new KeyPolicy(1, 1, "streaming", List.of("*"), 0, 0, false));
         gateway = new HttpGatewayServer(0, new MessagesHandler(
                 policies,
-                new ProviderConfig("glm", endpoint, "provider-key"),
+                Fixtures.registry(),
+                Fixtures.providers(new ProviderConfig("glm", endpoint, "provider-key")),
                 new AnthropicProviderClient(),
+                new Breakers(java.time.Clock.systemUTC()),
                 metrics,
                 events::add), metrics);
     }

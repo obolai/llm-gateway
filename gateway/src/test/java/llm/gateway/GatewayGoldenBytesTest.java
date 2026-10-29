@@ -3,7 +3,9 @@ package llm.gateway;
 import llm.gateway.auth.StaticKeyPolicySource;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
+import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.Fixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -14,6 +16,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -45,15 +48,24 @@ class GatewayGoldenBytesTest {
     }
 
     private void bootGateway(FakeProvider fake) throws IOException {
-        bootGateway(fake, "provider-key");
-    }
-
-    private void bootGateway(FakeProvider fake, String apiKey) throws IOException {
-        ProviderConfig config = new ProviderConfig("glm", fake.baseUri().resolve("/v1/messages"), apiKey);
+        ProviderConfig config = new ProviderConfig("glm",
+                fake.baseUri().resolve("/v1/messages"), "provider-key");
         Metrics metrics = new Metrics();
         gateway = new HttpGatewayServer(0,
-                new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), config,
-                        new AnthropicProviderClient(), metrics, event -> { }),
+                new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), Fixtures.registry(),
+                        Fixtures.providers(config), new AnthropicProviderClient(),
+                        new Breakers(Clock.systemUTC()), metrics, event -> { }),
+                metrics);
+    }
+
+    /** Boots with no configured provider at all — the fail-closed shape. */
+    private void bootGatewayWithoutProviders(FakeProvider fake) throws IOException {
+        provider = fake;
+        Metrics metrics = new Metrics();
+        gateway = new HttpGatewayServer(0,
+                new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), Fixtures.registry(),
+                        Fixtures.providers(), new AnthropicProviderClient(),
+                        new Breakers(Clock.systemUTC()), metrics, event -> { }),
                 metrics);
     }
 
@@ -110,8 +122,8 @@ class GatewayGoldenBytesTest {
     @Test
     void missingProviderKeyFailsClosedWith502AndNeverDialsProvider() throws Exception {
         byte[] body = "{\"model\":\"glm-4.6\"}".getBytes(StandardCharsets.UTF_8);
-        provider = FakeProvider.startJson(200, "{}");
-        bootGateway(provider, "");
+        FakeProvider fake = FakeProvider.startJson(200, "{}");
+        bootGatewayWithoutProviders(fake);
 
         HttpResponse<byte[]> response = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create(gateway.baseUrl() + "/v1/messages"))
@@ -123,8 +135,69 @@ class GatewayGoldenBytesTest {
         assertEquals(502, response.statusCode());
         String responseBody = new String(response.body(), StandardCharsets.UTF_8);
         assertTrue(responseBody.contains("\"type\":\"error\""));
-        assertTrue(responseBody.contains("api_error"));
+        assertTrue(responseBody.contains("provider not configured"));
         assertTrue(provider.capturedRequests().isEmpty());
+    }
+
+    @Test
+    void caseVariantModelForwardsByteIdentical() throws Exception {
+        // Clients send the same model in either case; a case-only difference
+        // is the same model, so the original bytes go out untouched — a
+        // gratuitous canonicalizing rewrite would bust the provider cache
+        // prefix on every request from that client.
+        byte[] recorded = ("{\"model\":\"GLM-4.6\",\"stream\":false,\"max_tokens\":64,"
+                + "\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}]}")
+                .getBytes(StandardCharsets.UTF_8);
+        provider = FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":9}}");
+        bootGateway(provider);
+
+        HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(gateway.baseUrl() + "/v1/messages"))
+                        .header("authorization", "Bearer " + STATIC_KEY)
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(recorded))
+                        .build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+
+        assertArrayEquals(recorded, provider.capturedRequests().get(0).body());
+    }
+
+    @Test
+    void aliasedModelForwardsJsonEqualModuloModel() throws Exception {
+        // An alias re-addresses the request to its target model: the parsed
+        // bodies are identical except the model value, and everything else —
+        // ordering, cache_control, unknown fields — survives.
+        byte[] recorded = ("{\"model\":\"claude-sonnet-4-6\",\"stream\":false,\"max_tokens\":64,"
+                + "\"metadata\":{\"user_id\":\"user_a1_session_b2\"},"
+                + "\"system\":[{\"type\":\"text\",\"text\":\"You are a coding agent.\","
+                + "\"cache_control\":{\"type\":\"ephemeral\"}}],"
+                + "\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}]}")
+                .getBytes(StandardCharsets.UTF_8);
+        provider = FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":9}}");
+        bootGateway(provider);
+
+        HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(gateway.baseUrl() + "/v1/messages"))
+                        .header("authorization", "Bearer " + STATIC_KEY)
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(recorded))
+                        .build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+
+        byte[] forwarded = provider.capturedRequests().get(0).body();
+        com.fasterxml.jackson.databind.JsonNode forwardedJson =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(forwarded);
+        assertEquals("glm-4.6", forwardedJson.get("model").asText());
+        assertEquals(64, forwardedJson.get("max_tokens").asInt());
+        assertEquals("You are a coding agent.",
+                forwardedJson.get("system").get(0).get("text").asText());
+        assertEquals("ephemeral",
+                forwardedJson.get("system").get(0).get("cache_control").get("type").asText());
+        // Everything after the model value is byte-identical to the request.
+        String originalText = new String(recorded, StandardCharsets.UTF_8);
+        String forwardedText = new String(forwarded, StandardCharsets.UTF_8);
+        String originalQuoted = "\"model\":\"claude-sonnet-4-6\"";
+        String tail = originalText.substring(originalText.indexOf(originalQuoted)
+                + originalQuoted.length());
+        assertTrue(forwardedText.endsWith(tail));
     }
 
     private static List<String> header(Map<String, List<String>> headers, String name) {

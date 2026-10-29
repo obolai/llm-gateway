@@ -4,8 +4,10 @@ import llm.contract.KeyPolicy;
 import llm.gateway.auth.StaticKeyPolicySource;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
+import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.Fixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +17,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,8 +39,11 @@ class GatewayAuthTest {
         provider = fake;
         Metrics metrics = new Metrics();
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies,
-                new ProviderConfig("glm", fake.baseUri().resolve("/v1/messages"), "provider-key"),
-                new AnthropicProviderClient(), metrics, event -> { }), metrics);
+                Fixtures.registry(),
+                Fixtures.providers(new ProviderConfig("glm",
+                        fake.baseUri().resolve("/v1/messages"), "provider-key")),
+                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
+                metrics, event -> { }), metrics);
     }
 
     private HttpResponse<String> post(String token, String model) throws Exception {
@@ -65,7 +71,7 @@ class GatewayAuthTest {
     void disallowedModelGetsAnthropic403AndNeverDialsProvider() throws Exception {
         policies.put("sk-llm-good", new KeyPolicy(3, 1, "t", List.of("glm-4.6"), 0, 0, false));
         boot(FakeProvider.startJson(200, "{}"));
-        HttpResponse<String> response = post("sk-llm-good", "deepseek-chat");
+        HttpResponse<String> response = post("sk-llm-good", "deepseek-v4-pro");
         assertEquals(403, response.statusCode());
         assertTrue(response.body().contains("permission_error"));
         assertTrue(provider.capturedRequests().isEmpty());
@@ -73,8 +79,10 @@ class GatewayAuthTest {
 
     @Test
     void allowAllWildcardPassesAnyModel() throws Exception {
+        // "*" admits any registered model — unregistered names 404 before the
+        // allowlist is ever consulted.
         policies.put("sk-llm-star", new KeyPolicy(4, 1, "t", List.of("*"), 0, 0, false));
         boot(FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":1}}"));
-        assertEquals(200, post("sk-llm-star", "anything-at-all").statusCode());
+        assertEquals(200, post("sk-llm-star", "glm-4.6").statusCode());
     }
 }

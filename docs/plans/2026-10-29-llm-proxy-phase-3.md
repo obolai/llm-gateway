@@ -369,4 +369,8 @@ the spec-drift pass (pre-flight item 4) and `sdd-pr`.
 
 | # | Ruling | Why | Cost-if-wrong |
 |---|--------|-----|---------------|
-| — | *(empty — first ruling lands at first deviation)* | | |
+| 1 | T1–T3 reviews batch into one gate before T4 (not per-task) | Three small contract tasks; the risk sits in what T4 builds on them | A defect in T1–T3 ships one task further before review catches it |
+| 2 | **Jay, mid-T2 (verbatim):** "for deepseek, the target model is deepseek-flash and deepseek-v4-pro, for GLM, the target model is GLM-5.3[1m] and GLM-5.3-flash[1m], if[1m] suffix is not supported, remove them." Verified live: `[1m]` suffix → HTTP 400 on all case variants, so plain names ship. DeepSeek targets become deepseek-v4-pro (flagship tier) and deepseek-flash (flash tier), replacing deepseek-chat/deepseek-reasoner. Kept beyond the named targets (live traffic + test pins, not replaced by the instruction): glm-5.2, glm-5v-turbo, glm-4.6, and the two Claude-family aliases | Owner's scope call; `[1m]` verified empirically, not assumed | If Jay meant an exhaustive list, the extra entries over-serve (harmless: allowlist still gates); deleting glm-5.2 would 404 his live session — flagged for his confirmation |
+| 3 | `PriceEntry` gains a `currency` field (plan froze 4 CNY-only fields) | DeepSeek publishes USD; silently mixing currencies in one CNY column would corrupt phase-6 cost math | Phase-6 consumer must be multi-currency aware (it must anyway) |
+| 4 | GLM CNY prices filled with UNVERIFIED estimates (official page is JS-rendered; reseller quotes diverge), clearly marked in the file header; DeepSeek USD prices are official | The codec requires entries; refusing to ship unknown-precision zeros was worse than marked estimates | Wrong per-model costs in phase-6 reports until Jay replaces them from the console (one-line YAML edits) |
+
