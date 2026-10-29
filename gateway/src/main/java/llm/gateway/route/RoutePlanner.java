@@ -43,13 +43,16 @@ public final class RoutePlanner {
         boolean failoverConfigured = failover != null
                 && providers.find(failover.provider()).isPresent();
 
-        if (!homeConfigured && !failoverConfigured) {
+        // An unconfigured home provider is a config error, not an outage: the
+        // pair exists for a provider that is down, and silently serving the
+        // other provider's model under this one's name would hide the missing
+        // key from the operator and hand the client output it never asked for.
+        if (!homeConfigured) {
             throw new RouteRefusedException("provider not configured: " + home.provider());
         }
-        boolean homeUsable = homeConfigured && breakers.forProvider(home.provider()).allows();
-        if (!homeUsable) {
-            // Nowhere better to go: a skipped home with no failover pair still
-            // routes home — the breaker is a preference, never a pin.
+        if (!breakers.forProvider(home.provider()).allows()) {
+            // Nowhere better to go: an open circuit with no failover pair
+            // still routes home — the breaker is a preference, never a pin.
             return failoverConfigured
                     ? List.of(attempt(failover, "failover"))
                     : List.of(attempt(home, "home"));

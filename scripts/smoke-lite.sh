@@ -110,6 +110,14 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   await_streams_drained
 else
   echo "skip: deepseek key absent"
+  # Fail-closed must be visible, not just tolerated: the startup line is the
+  # operator-facing evidence that the provider is excluded from routing.
+  NOT_CONFIGURED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep "PROVIDER NOT CONFIGURED" || true)
+  if [ -z "$NOT_CONFIGURED" ]; then
+    echo "expected 'PROVIDER NOT CONFIGURED, NOT ROUTING TO IT: deepseek' in $FIRST_POD logs"
+    exit 1
+  fi
+  echo "$NOT_CONFIGURED"
 fi
 
 if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then

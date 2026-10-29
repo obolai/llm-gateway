@@ -34,7 +34,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -58,8 +57,12 @@ public final class MessagesHandler implements HttpHandler {
     private static final List<String> RESPONSE_HEADERS_PASSED =
             List.of("content-type", "request-id", "anthropic-version");
     /** Provider statuses worth one more attempt elsewhere; anything else is a
-     * real answer (4xx included — the provider is healthy, the request is not). */
-    private static final Set<Integer> RETRYABLE_STATUSES = Set.of(429, 500, 502, 503, 504);
+     * real answer (4xx included — the provider is healthy, the request is not).
+     * 429 and the whole 5xx class say "try another provider"; 529 in
+     * particular is the overloaded shape failover exists for. */
+    private static boolean retryable(int status) {
+        return status == 429 || (status >= 500 && status <= 599);
+    }
 
     private final KeyPolicySource authSource;
     private final ModelRegistry registry;
@@ -235,7 +238,7 @@ public final class MessagesHandler implements HttpHandler {
                 }
                 continue;
             }
-            boolean retryable = RETRYABLE_STATUSES.contains(result.status());
+            boolean retryable = retryable(result.status());
             if (retryable && i < attempts.size() - 1) {
                 result.body().close(); // release the pooled connection before moving on
                 breakers.forProvider(attempt.provider()).recordFailure();

@@ -161,21 +161,77 @@ class GatewayRoutingTest {
     }
 
     @Test
-    void unconfiguredPrimaryFailsOverToTheConfiguredPair() throws Exception {
-        // Only glm is wired; a deepseek-home model must still serve — through
-        // its configured failover pair — rather than refuse.
-        boot(FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":2}}"), null, List.of("*"));
+    void unconfiguredHomeProviderFailsClosedWith502AndNeverDials() throws Exception {
+        // Only glm is wired; a deepseek-home model must refuse — serving glm
+        // output under a deepseek name would hide the missing key.
+        boot(FakeProvider.startJson(200, "{}"), null, List.of("*"));
 
         HttpResponse<String> response = post("deepseek-v4-pro");
 
+        assertEquals(502, response.statusCode());
+        assertTrue(response.body().contains("provider not configured: deepseek"));
+        assertTrue(glm.capturedRequests().isEmpty());
+        assertTrue(events.isEmpty(), "a refused route forwards nothing, so meters nothing");
+    }
+
+    @Test
+    void overloaded529FailsOverLikeAny5xx() throws Exception {
+        boot(FakeProvider.startJson(529, "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}"),
+                FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":4,\"output_tokens\":2}}"),
+                List.of("*"));
+
+        HttpResponse<String> response = post("glm-5.3");
+
         assertEquals(200, response.statusCode());
         assertEquals(1, glm.capturedRequests().size());
-        String forwarded = new String(glm.capturedRequests().get(0).body(), StandardCharsets.UTF_8);
-        assertTrue(forwarded.contains("\"model\":\"glm-4.6\""),
-                "failover hop must receive its own model id: " + forwarded);
+        assertEquals(1, deepseek.capturedRequests().size());
         UsageEvent event = awaitEvent();
         assertEquals("failover", event.routeReason());
-        assertEquals("glm", event.provider());
+    }
+
+    @Test
+    void providerDyingMidStreamIsNeverRetriedElsewhere() throws Exception {
+        // Headers arrived, the SSE stream started, then the provider died: a
+        // half-sent stream cannot be replayed, so the failover pair must stay
+        // untouched no matter how the client fares.
+        boot(FakeProvider.startSse(
+                        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":11}}}\n"),
+                FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":1}}"),
+                List.of("*"));
+
+        HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(gateway.baseUrl() + "/v1/messages"))
+                        .header("authorization", "Bearer " + STATIC_KEY)
+                        .header("content-type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(
+                                ("{\"model\":\"glm-5.3\",\"stream\":true,\"messages\":[]}")
+                                        .getBytes(StandardCharsets.UTF_8)))
+                        .build(),
+                HttpResponse.BodyHandlers.ofInputStream()).body().close();
+
+        assertEquals(1, glm.capturedRequests().size());
+        assertEquals(0, deepseek.capturedRequests().size(),
+                "no retry once streaming began, even if the stream dies");
+        UsageEvent event = awaitEvent();
+        assertEquals(200, event.status());
+    }
+
+    @Test
+    void repeated4xxNeverOpensTheCircuit() throws Exception {
+        // 4xx means the provider answered — it is healthy, the request is
+        // not. Six bad requests must not exile the provider.
+        boot(FakeProvider.startJson(400, "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"no\"}}"),
+                FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":1}}"),
+                List.of("*"));
+
+        for (int i = 0; i < 6; i++) {
+            assertEquals(400, post("glm-5.3").statusCode(), "request " + i);
+            events.clear();
+        }
+
+        assertEquals(6, glm.capturedRequests().size(),
+                "every 4xx still routes home — the breaker never opens on them");
+        assertEquals(0, deepseek.capturedRequests().size());
     }
 
     @Test

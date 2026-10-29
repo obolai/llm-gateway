@@ -90,15 +90,15 @@ class RoutePlannerTest {
     }
 
     @Test
-    void unconfiguredHomeWithConfiguredFailoverRoutesFailover() {
+    void unconfiguredHomeProviderRefusesEvenWithConfiguredFailover() {
+        // A missing home key is a config error the operator must see, not an
+        // outage to route around — silently serving the pair would hide it.
         RoutePlanner planner = new RoutePlanner(testRegistry(),
                 new Providers(Map.of("deepseek", config("deepseek"))), new Breakers(clock));
 
-        List<RouteAttempt> attempts = planner.plan("glm-5.3");
-
-        assertEquals(1, attempts.size());
-        assertEquals("deepseek", attempts.get(0).provider());
-        assertEquals("failover", attempts.get(0).routeReason());
+        RouteRefusedException e = assertThrows(RouteRefusedException.class,
+                () -> planner.plan("glm-5.3"));
+        assertTrue(e.getMessage().contains("provider not configured: glm"));
     }
 
     @Test
