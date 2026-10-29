@@ -1,0 +1,42 @@
+---
+name: sdd-plan
+description: Load before writing a plan — decision-complete tasks, pins, sequencing, and the defect-pattern checks (SDD standard)
+---
+
+**Front-matter:** `spec: <id>@<version>`, `criticality` inherited, `implementer-tier`
+(the capability assumption the plan's shape rests on).
+
+**Plans are decision-complete, not code-complete.** Fully specified: interfaces (names,
+signatures), exact values (constants, SQL, wire formats, strings), **pins** (each test's
+intent + the assertions that matter), sequencing constraints (what must compile after
+what), acceptance criteria. Code appears only where the code *is* the decision.
+
+**Pattern-pointer ≠ placeholder.** "Match the repository's established idiom for X,
+here is the delta" delegates mechanics — valid. "Add appropriate error handling" defers
+a decision — a plan failure. The test: is a decision being postponed?
+
+**The execution log outranks the plan after dispatch.** Plans freeze; every mid-flight
+deviation lands as a logged ruling (what changed, why, cost-if-wrong). The plan's
+front-matter says so.
+
+Code-completeness scales inversely with implementer capability: capable implementers
+with repository access need decision-completeness; constrained or mechanical implementers
+need fuller code. State the assumption.
+
+
+
+Each entry: the pattern and its check. New entries arrive only through the retro
+harvest (§10). Seeding entries — the first four are generic; the last three are scars
+this repository actually earned in phases 0–2:
+
+| Pattern | Check |
+|---|---|
+| Fixture authoring (snippets that cannot run as written) | Fixture smoke in pre-flight: every plan snippet parses/compiles or names its pattern-pointer |
+| Cross-task compile sequencing | Sequencing constraints section per task; a conflict-scan row for every shared signature |
+| Ripple-site enumeration | Pre-flight grep over tests pinning any default the plan changes |
+| Spec↔plan drift | Final review re-reads the spec's testing expectations against shipped tests, not the plan's paraphrase |
+| Migration version ordering (`V2` sorts after `V10`) | Migrations listing test pins lexicographic discovery order from the jar classpath |
+| Smoke asserts HTTP 200 but not observable end-state | `make smoke-lite` asserts real state (key usable stream + non-stream, then revoked), never bare status codes |
+| Mutation and its audit row can disagree | Admin mutation tests assert the audit row inside the same transaction as the mutation |
+
+
