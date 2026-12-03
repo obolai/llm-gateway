@@ -51,6 +51,7 @@ class ModelRegistryTest {
         // Every failover target exists (parse already enforces this; the
         // pairing itself is the pin: tiers match across providers).
         assertEquals("deepseek-v4-pro", registry.resolve("glm-5.3").orElseThrow().failover());
+        assertEquals("deepseek-v4-pro", registry.resolve("glm-5.4").orElseThrow().failover());
         assertEquals("deepseek-flash", registry.resolve("glm-5.3-flash").orElseThrow().failover());
         assertEquals("glm-5.3", registry.resolve("deepseek-v4-pro").orElseThrow().failover());
         assertEquals("glm-5.3-flash", registry.resolve("deepseek-flash").orElseThrow().failover());
