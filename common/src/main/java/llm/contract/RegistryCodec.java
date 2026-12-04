@@ -1,11 +1,11 @@
 package llm.contract;
 
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -22,7 +22,12 @@ import java.util.regex.Pattern;
 public final class RegistryCodec {
 
     private static final Pattern CANONICAL_ID = Pattern.compile("[a-z0-9][a-z0-9.-]*");
-    private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
+    // Duplicate keys in a hand-edited registry must fail loudly; last-wins
+    // would silently override a price entry.
+    private static final ObjectMapper YAML = new ObjectMapper(
+            YAMLFactory.builder()
+                    .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                    .build());
 
     private RegistryCodec() {
     }
@@ -62,7 +67,7 @@ public final class RegistryCodec {
         try {
             return YAML.readTree(yaml);
         } catch (IOException e) {
-            throw new UncheckedIOException("registry is not valid YAML: " + e.getMessage(), e);
+            throw new IllegalArgumentException("registry is not valid YAML: " + e.getMessage(), e);
         }
     }
 

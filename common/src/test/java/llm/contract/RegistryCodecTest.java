@@ -1,8 +1,8 @@
 package llm.contract;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import org.junit.jupiter.api.Test;
 
-import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -46,9 +46,24 @@ class RegistryCodecTest {
     }
 
     @Test
-    void unparseableYamlIsAnUncheckedIOException() {
-        UncheckedIOException e = assertThrows(UncheckedIOException.class,
+    void unparseableYamlIsRejectedAsIllegalArgument() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> RegistryCodec.parse("version: [unclosed"));
+        assertTrue(e.getMessage().contains("not valid YAML"));
+        // The Jackson cause carries the line/column location — that contract
+        // is why the wrap keeps the cause instead of just the message.
+        assertTrue(e.getCause() instanceof JsonProcessingException);
+    }
+
+    @Test
+    void rejectsDuplicatePriceKey() {
+        // Hand-edited file: the same price key twice must not silently win.
+        String duplicate = VALID.replace(
+                "  sonnet-class: {currency: CNY, input: 4, output: 16, cache_write: 4, cache_read: 0.4}",
+                "  sonnet-class: {currency: CNY, input: 4, output: 16, cache_write: 4, cache_read: 0.4}\n"
+                        + "  sonnet-class: {currency: CNY, input: 1, output: 1, cache_write: 1, cache_read: 1}");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> RegistryCodec.parse(duplicate));
         assertTrue(e.getMessage().contains("not valid YAML"));
     }
 
