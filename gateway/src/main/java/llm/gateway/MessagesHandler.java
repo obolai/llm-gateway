@@ -7,6 +7,7 @@ import llm.contract.ModelEntry;
 import llm.contract.ModelRegistry;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
+import llm.gateway.body.DuplicateModelFieldException;
 import llm.gateway.body.ModelSplice;
 import llm.gateway.body.RequestBodyTee;
 import llm.gateway.body.RequestFacts;
@@ -102,7 +103,14 @@ public final class MessagesHandler implements HttpHandler {
             respond(exchange, 413, AnthropicErrors.requestTooLarge());
             return;
         }
-        RequestFacts facts = RequestFactsParser.parse(tee.body()).orElse(null);
+        RequestFacts facts;
+        try {
+            facts = RequestFactsParser.parse(tee.body()).orElse(null);
+        } catch (DuplicateModelFieldException e) {
+            respond(exchange, 400, AnthropicErrors.badRequest(
+                    "request body must carry exactly one model field"));
+            return;
+        }
         if (facts == null) {
             respond(exchange, 400, AnthropicErrors.badRequest("body must be a JSON object with a model field"));
             return;
@@ -129,7 +137,11 @@ public final class MessagesHandler implements HttpHandler {
         try {
             attempts = planner.plan(facts.model());
         } catch (RouteRefusedException e) {
-            respond(exchange, 502, AnthropicErrors.apiError(e.getMessage()));
+            // The refusal reason names the missing provider — operator
+            // knowledge for the server log, never the client's body.
+            System.err.println("route refused: " + e.getMessage());
+            respond(exchange, 502, AnthropicErrors.apiError(
+                    "no provider is available to serve this model"));
             return;
         }
 

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -71,13 +72,16 @@ class GatewayRoutingTest {
     }
 
     private HttpResponse<String> post(String model) throws Exception {
+        return postBody("{\"model\":\"" + model + "\",\"messages\":[]}");
+    }
+
+    private HttpResponse<String> postBody(String json) throws Exception {
         return HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create(gateway.baseUrl() + "/v1/messages"))
                         .header("authorization", "Bearer " + STATIC_KEY)
                         .header("content-type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofByteArray(
-                                ("{\"model\":\"" + model + "\",\"messages\":[]}")
-                                        .getBytes(StandardCharsets.UTF_8)))
+                                json.getBytes(StandardCharsets.UTF_8)))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
     }
@@ -137,6 +141,12 @@ class GatewayRoutingTest {
                 StandardCharsets.UTF_8);
         assertTrue(forwarded.contains("\"model\":\"deepseek-v4-pro\""),
                 "failover hop must receive its own model id: " + forwarded);
+        assertEquals("Bearer k1",
+                glm.capturedRequests().get(0).headers().get("Authorization").get(0),
+                "the home hop carries the home provider's key");
+        assertEquals("Bearer k2",
+                deepseek.capturedRequests().get(0).headers().get("Authorization").get(0),
+                "the failover hop carries ITS provider's key, never the home's");
 
         UsageEvent event = awaitEvent();
         assertEquals("glm-5.3", event.logicalModel());
@@ -161,15 +171,37 @@ class GatewayRoutingTest {
     }
 
     @Test
+    void duplicateModelFieldsAreRejectedBeforeAnyProviderCall() throws Exception {
+        // A body carrying two depth-1 "model" values is ambiguous — which
+        // occurrence a provider honors is undefined, so authorizing one and
+        // rewriting another could serve and meter different models. The
+        // boundary refuses it whole.
+        boot(FakeProvider.startJson(200, "{}"), FakeProvider.startJson(200, "{}"), List.of("*"));
+
+        HttpResponse<String> response =
+                postBody("{\"model\":\"glm-5.3\",\"model\":\"glm-4.6\",\"messages\":[]}");
+
+        assertEquals(400, response.statusCode());
+        assertTrue(response.body().contains("invalid_request_error"));
+        assertTrue(glm.capturedRequests().isEmpty());
+        assertTrue(deepseek.capturedRequests().isEmpty());
+        assertTrue(events.isEmpty(), "a rejected body forwards nothing, so meters nothing");
+    }
+
+    @Test
     void unconfiguredHomeProviderFailsClosedWith502AndNeverDials() throws Exception {
         // Only glm is wired; a deepseek-home model must refuse — serving glm
-        // output under a deepseek name would hide the missing key.
+        // output under a deepseek name would hide the missing key. The body
+        // the client sees names no provider: which one is missing is
+        // operator knowledge, not the client's business.
         boot(FakeProvider.startJson(200, "{}"), null, List.of("*"));
 
         HttpResponse<String> response = post("deepseek-v4-pro");
 
         assertEquals(502, response.statusCode());
-        assertTrue(response.body().contains("provider not configured: deepseek"));
+        assertTrue(response.body().contains("no provider is available to serve this model"));
+        assertFalse(response.body().contains("deepseek"),
+                "the refusal body must not name the provider: " + response.body());
         assertTrue(glm.capturedRequests().isEmpty());
         assertTrue(events.isEmpty(), "a refused route forwards nothing, so meters nothing");
     }

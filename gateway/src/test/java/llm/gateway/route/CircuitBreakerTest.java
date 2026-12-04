@@ -5,7 +5,13 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -97,5 +103,34 @@ class CircuitBreakerTest {
             breaker.recordFailure();
         }
         assertTrue(breaker.allows(), "interleaved successes keep the circuit closed");
+    }
+
+    @Test
+    void concurrentCallersAtWindowExpiryAdmitExactlyOneProbe() throws Exception {
+        // Phase and its window anchor must move as one object. If they were
+        // separate writes, a racing caller could observe the fresh half-open
+        // phase against the stale anchor, decide the window had already
+        // elapsed, and take a second probe slot.
+        tripOpen();
+        clock.advance(CircuitBreaker.OPEN_WINDOW);
+        int threads = 16;
+        CyclicBarrier barrier = new CyclicBarrier(threads);
+        AtomicInteger admitted = new AtomicInteger();
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            for (int i = 0; i < threads; i++) {
+                pool.submit(() -> {
+                    barrier.await();
+                    if (breaker.allows()) {
+                        admitted.incrementAndGet();
+                    }
+                    return null;
+                });
+            }
+        } finally {
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+        }
+        assertEquals(1, admitted.get(), "exactly one probe caller is admitted at expiry");
     }
 }

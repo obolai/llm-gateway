@@ -24,14 +24,19 @@ public final class CircuitBreaker {
 
     private enum Phase { CLOSED, OPEN, HALF_OPEN }
 
+    /** The phase and the instant it began, swapped as a single object so no
+     * reader can ever observe a new phase anchored to the previous phase's
+     * window — the hybrid reading is what would admit two probes at once. */
+    private record Window(Phase phase, Instant since) {
+    }
+
     private final Clock clock;
     private final AtomicInteger consecutiveFailures = new AtomicInteger();
-    private final AtomicReference<Phase> phase = new AtomicReference<>(Phase.CLOSED);
-    private volatile Instant phaseSince;
+    private final AtomicReference<Window> window;
 
     private CircuitBreaker(Clock clock) {
         this.clock = clock;
-        this.phaseSince = clock.instant();
+        this.window = new AtomicReference<>(new Window(Phase.CLOSED, clock.instant()));
     }
 
     public static CircuitBreaker withClock(Clock clock) {
@@ -44,43 +49,38 @@ public final class CircuitBreaker {
      * probe; a probe that never reports re-arms after another window.
      */
     public boolean allows() {
-        Phase current = phase.get();
-        if (current == Phase.CLOSED) {
+        Window current = window.get();
+        if (current.phase() == Phase.CLOSED) {
             return true;
         }
-        if (clock.instant().isBefore(phaseSince.plus(OPEN_WINDOW))) {
+        if (clock.instant().isBefore(current.since().plus(OPEN_WINDOW))) {
             return false;
         }
-        if (phase.compareAndSet(current, Phase.HALF_OPEN)) {
-            phaseSince = clock.instant();
-            return true;
-        }
-        return false;
+        return window.compareAndSet(current, new Window(Phase.HALF_OPEN, clock.instant()));
     }
 
     /** A completed, non-retryable response — closes the circuit. */
     public void recordSuccess() {
         consecutiveFailures.set(0);
-        phase.set(Phase.CLOSED);
+        window.set(new Window(Phase.CLOSED, clock.instant()));
     }
 
     /** A retryable failure — counts toward opening; a failed probe re-opens. */
     public void recordFailure() {
         int failures = consecutiveFailures.incrementAndGet();
-        if (failures >= FAILURE_THRESHOLD || phase.get() != Phase.CLOSED) {
+        if (failures >= FAILURE_THRESHOLD || window.get().phase() != Phase.CLOSED) {
             consecutiveFailures.set(0);
-            phase.set(Phase.OPEN);
-            phaseSince = clock.instant();
+            window.set(new Window(Phase.OPEN, clock.instant()));
         }
     }
 
     /** Current observable state: "closed", "open", or "half-open". */
     public String state() {
-        Phase current = phase.get();
-        if (current == Phase.CLOSED) {
+        Window current = window.get();
+        if (current.phase() == Phase.CLOSED) {
             return "closed";
         }
-        boolean windowActive = clock.instant().isBefore(phaseSince.plus(OPEN_WINDOW));
-        return windowActive && current == Phase.OPEN ? "open" : "half-open";
+        boolean windowActive = clock.instant().isBefore(current.since().plus(OPEN_WINDOW));
+        return windowActive && current.phase() == Phase.OPEN ? "open" : "half-open";
     }
 }

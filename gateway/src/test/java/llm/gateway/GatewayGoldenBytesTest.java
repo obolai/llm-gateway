@@ -135,7 +135,7 @@ class GatewayGoldenBytesTest {
         assertEquals(502, response.statusCode());
         String responseBody = new String(response.body(), StandardCharsets.UTF_8);
         assertTrue(responseBody.contains("\"type\":\"error\""));
-        assertTrue(responseBody.contains("provider not configured"));
+        assertTrue(responseBody.contains("no provider is available to serve this model"));
         assertTrue(provider.capturedRequests().isEmpty());
     }
 
