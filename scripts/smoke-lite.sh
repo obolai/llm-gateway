@@ -70,7 +70,16 @@ curl -fsS "$ADMIN/healthz" && echo
 echo "== gateway pods loaded the registry"
 # Per-pod (the -l multi-pod stream proved unreliable); every serving pod
 # parsed the registry at startup or would have exited before going ready.
-FIRST_POD=$(kubectl -n llm get pods -l app=gateway -o jsonpath='{.items[0].metadata.name}')
+# Terminating pods from a just-finished rollout are excluded: they can
+# vanish between this listing and the logs read, and the swallowed error
+# would read as a missing startup line (a false red on every deploy).
+FIRST_POD=$(kubectl -n llm get pods -l app=gateway -o json | python3 -c '
+import json, sys
+ready = [p for p in json.load(sys.stdin)["items"]
+         if p["metadata"].get("deletionTimestamp") is None
+         and any(c.get("type") == "Ready" and c.get("status") == "True"
+                 for c in p["status"].get("conditions", []))]
+print(ready[0]["metadata"]["name"])')
 LOADED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep "registry loaded:" || true)
 if [ -z "$LOADED" ]; then
   echo "no 'registry loaded' line in $FIRST_POD logs"
