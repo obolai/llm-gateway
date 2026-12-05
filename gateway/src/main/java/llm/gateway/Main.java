@@ -19,13 +19,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Env: GATEWAY_PORT (8080), GLM_API_KEY/GLM_BASE_URL,
- * DEEPSEEK_API_KEY/DEEPSEEK_BASE_URL, REGISTRY_PATH
- * (/etc/llm/registry/registry.yaml), LLM_AUTH_MODE (postgres|static),
- * LLM_PG_URL/USER/PASSWORD, GATEWAY_STATIC_KEY (static mode only).
- *
- * <p>A provider whose key is missing is logged loudly and excluded from
- * routing — never a silent fallback to the other provider.
+ * A provider whose key is missing is logged loudly and excluded from
+ * routing — never a silent fallback to the other provider. Configuration
+ * is env-driven; the deploy manifests own the authoritative list of
+ * variables — a header catalog would go stale as they evolve.
  */
 public final class Main {
 
