@@ -86,8 +86,8 @@ class ModelSpliceTest {
     }
 
     @Test
-    void nestedDepthTwoModelKeyIsNeverRewritten() throws Exception {
-        // Only the depth-1 model is the routing field; a "model" nested inside
+    void nestedModelKeyIsNeverRewritten() throws Exception {
+        // Only the top-level model is the routing field; a "model" nested inside
         // content blocks is payload and must survive untouched.
         byte[] body = ("{\"messages\":[{\"role\":\"user\",\"model\":\"keep\"}],"
                 + "\"model\":\"glm-5.3\"}").getBytes(StandardCharsets.UTF_8);

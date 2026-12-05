@@ -172,7 +172,7 @@ class GatewayRoutingTest {
 
     @Test
     void duplicateModelFieldsAreRejectedBeforeAnyProviderCall() throws Exception {
-        // A body carrying two depth-1 "model" values is ambiguous — which
+        // A body carrying two top-level "model" values is ambiguous — which
         // occurrence a provider honors is undefined, so authorizing one and
         // rewriting another could serve and meter different models. The
         // boundary refuses it whole.

@@ -9,11 +9,28 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Replaces the depth-1 "model" string value in a request body without
- * touching any other byte: provider prefix caches match on bytes, so the only
- * bytes that may change are the model value's own. The replacement is written
- * as-is between the original quotes — registry model ids never contain
- * quotes or backslashes, so no JSON escaping applies.
+ * Rewrites the model a client asked for into the serving provider's own
+ * model id, directly on the raw request bytes. The body is otherwise opaque
+ * to the gateway: provider prompt caches match on exact bytes, so nothing
+ * here may re-serialize — a parse-and-reprint that shuffled keys or spacing
+ * would bust the cache and re-pay full prefill on every request.
+ *
+ * <p>Only the request's top-level "model" field is replaced. The same key
+ * nested deeper — inside message content, tool schemas, user-pasted JSON —
+ * is left untouched; every non-model member is skipped wholesale, and every
+ * byte outside the model value's own quotes is copied verbatim.
+ *
+ * <p>The replacement is written unescaped between the original quotes. That
+ * is safe because registry model ids are validated as printable ASCII
+ * without quotes or backslashes; this class re-checks and fails closed, so
+ * a non-conforming id can never corrupt a body. When the value already
+ * equals the replacement, the same array reference is returned — a no-op
+ * rewrite must stay observable and free.
+ *
+ * <p>Fails with {@link IllegalArgumentException} when the body has no
+ * top-level string model field or the replacement is not JSON-safe, and with
+ * {@link UncheckedIOException} when the body is not parseable JSON — the
+ * request path catches that type when shaping the client error.
  */
 public final class ModelSplice {
 
@@ -27,7 +44,7 @@ public final class ModelSplice {
      * reference when the value already equals the replacement (a rewrite that
      * changes nothing would still bust the provider cache prefix).
      *
-     * @throws IllegalArgumentException when the body has no depth-1 string
+     * @throws IllegalArgumentException when the body has no top-level string
      *                                  model field, or the replacement is not
      *                                  JSON-safe (null, or contains a quote,
      *                                  backslash, or control character)
@@ -51,7 +68,7 @@ public final class ModelSplice {
         } catch (IOException e) {
             throw new UncheckedIOException("body is not parseable JSON", e);
         }
-        throw new IllegalArgumentException("body has no depth-1 string model field");
+        throw new IllegalArgumentException("body has no top-level string model field");
     }
 
     private static byte[] splice(JsonParser parser, byte[] body, String replacementModelId)

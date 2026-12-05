@@ -42,8 +42,8 @@ class RequestFactsParserTest {
     }
 
     @Test
-    void duplicateDepthOneModelFieldsAreRefused() {
-        // Two depth-1 "model" strings make the served model ambiguous: the
+    void duplicateTopLevelModelFieldsAreRefused() {
+        // Two top-level "model" strings make the served model ambiguous: the
         // facts walk and any model rewrite each pick their own occurrence.
         // Refusing the body is the only answer that cannot split
         // authorization from what the provider actually reads.

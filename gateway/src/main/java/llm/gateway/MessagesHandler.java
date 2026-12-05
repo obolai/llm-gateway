@@ -150,7 +150,7 @@ public final class MessagesHandler implements HttpHandler {
         int status = 502; // intended status if we never learn the provider's
         UsageSnapshot snapshot = UsageSnapshot.ZERO;
         // If the last hop dies at connection level, the meter still names it.
-        RouteAttempt served = attempts.get(attempts.size() - 1);
+        RouteAttempt served = attempts.getLast();
         try {
             Served outcome = forwardWithFailover(exchange, tee.body(), facts, attempts);
             served = outcome.attempt();
@@ -158,7 +158,7 @@ public final class MessagesHandler implements HttpHandler {
             status = result.status();
 
             exchange.getResponseHeaders().set("content-type",
-                    result.headers().getOrDefault("content-type", List.of("application/json")).get(0));
+                    result.headers().getOrDefault("content-type", List.of("application/json")).getFirst());
             result.headers().forEach((name, values) -> {
                 if (RESPONSE_HEADERS_PASSED.contains(name.toLowerCase()) && !values.isEmpty()) {
                     exchange.getResponseHeaders().put(name, values);
