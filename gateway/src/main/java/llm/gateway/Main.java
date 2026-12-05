@@ -23,8 +23,7 @@ import java.util.Map;
  * fleet. Serves /v1/messages by authenticating a virtual key, resolving
  * the requested model through the registry, forwarding to a provider
  * with at most one failover hop, and streaming the provider's bytes back
- * untouched while metering usage. A provider whose key is missing is
- * logged loudly and excluded from routing — never a silent fallback.
+ * untouched while metering usage.
  */
 public final class Main {
 
