@@ -20,9 +20,7 @@ import java.util.Map;
 
 /**
  * A provider whose key is missing is logged loudly and excluded from
- * routing — never a silent fallback to the other provider. Configuration
- * is env-driven; the deploy manifests own the authoritative list of
- * variables — a header catalog would go stale as they evolve.
+ * routing — never a silent fallback to the other provider.
  */
 public final class Main {
 
