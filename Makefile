@@ -2,7 +2,7 @@ COMMIT := $(shell git rev-parse --short HEAD)
 IMG := llm/gateway:$(COMMIT)
 IMG_CP := llm/control-plane:$(COMMIT)
 
-.PHONY: help up down deploy smoke-lite test build db-forward admin-forward check-sdd
+.PHONY: help up down deploy smoke-lite policy test build db-forward admin-forward check-sdd
 
 help:
 	@grep -E '^[a-z-]+:.*#' Makefile | sed 's/:.*#/#/'
@@ -16,6 +16,7 @@ up:     ## kind create + postgres/redis (infra base only; never touches a deploy
 	  --from-literal=gateway-static-key="$${GATEWAY_STATIC_KEY:-$$(openssl rand -hex 24)}" \
 	  --from-literal=llm-admin-token="$${LLM_ADMIN_TOKEN:-$$(openssl rand -hex 24)}" \
 	  --from-literal=glm-api-key="$${GLM_API_KEY:?GLM_API_KEY must be set}" \
+	  --from-literal=deepseek-api-key="$${DEEPSEEK_API_KEY:-}" \
 	  --dry-run=client -o yaml | kubectl apply -f -
 	kubectl apply -k deploy/base
 	./deploy/verify-cluster.sh
@@ -30,6 +31,7 @@ deploy: ## installDist -> image -> kind load -> apply -k -> rollout -> smoke-lit
 	kind load docker-image $(IMG) --name llm
 	kind load docker-image $(IMG_CP) --name llm
 	mkdir -p build && rm -rf build/k8s && cp -R deploy build/k8s
+	cp model-registry/registry.yaml build/k8s/overlays/kind/registry.yaml
 	perl -pi -e 's/newTag: .*/newTag: "$(COMMIT)"/' build/k8s/overlays/kind/kustomization.yaml
 	kubectl apply -k build/k8s/overlays/kind
 	kubectl -n llm rollout status deployment/gateway --timeout=120s
@@ -37,6 +39,12 @@ deploy: ## installDist -> image -> kind load -> apply -k -> rollout -> smoke-lit
 	$(MAKE) smoke-lite
 smoke-lite:  ## end-to-end smoke through the kind NodePort (real token chain)
 	./scripts/smoke-lite.sh
+policy:  ## re-roll the model registry ConfigMap only (requires a prior deploy)
+	@test -f build/k8s/overlays/kind/kustomization.yaml \
+	  || { echo "no build tree — run make deploy once first"; exit 1; }
+	cp model-registry/registry.yaml build/k8s/overlays/kind/registry.yaml
+	kubectl apply -k build/k8s/overlays/kind
+	kubectl -n llm rollout status deployment/gateway --timeout=120s
 test:   ## all module tests
 	./gradlew test
 build:  ## all module builds

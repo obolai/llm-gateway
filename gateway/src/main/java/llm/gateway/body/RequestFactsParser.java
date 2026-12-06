@@ -9,7 +9,11 @@ import java.util.Optional;
 
 /**
  * Streaming extraction of model / metadata.user_id / stream. Walks tokens
- * without building a tree, so unknown and future fields pass through unnoticed.
+ * without building a tree, so unknown and future fields pass through
+ * unnoticed. A body carrying more than one top-level string {@code model}
+ * field is refused — which occurrence a consumer honors is undefined, and
+ * picking one silently would split authorization from what the provider
+ * reads.
  */
 public final class RequestFactsParser {
 
@@ -31,6 +35,9 @@ public final class RequestFactsParser {
                 String field = parser.currentName();
                 parser.nextToken();
                 if ("model".equals(field) && parser.currentToken() == JsonToken.VALUE_STRING) {
+                    if (haveModel) {
+                        throw new DuplicateModelFieldException();
+                    }
                     model = parser.getText();
                     haveModel = true;
                 } else if ("stream".equals(field) && parser.currentToken() == JsonToken.VALUE_TRUE) {

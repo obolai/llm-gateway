@@ -23,6 +23,7 @@ subprojects {
         val jacksonVersion = "2.20.0"
         "implementation"("com.fasterxml.jackson.core:jackson-databind:$jacksonVersion")
         "implementation"("com.fasterxml.jackson.datatype:jackson-datatype-jsr310:$jacksonVersion")
+        "implementation"("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:$jacksonVersion")
         "testImplementation"("org.junit.jupiter:junit-jupiter:5.13.4")
         "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
     }

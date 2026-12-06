@@ -132,8 +132,11 @@ class MessagesHandlerMeteringTest {
         policies.put(STATIC_KEY, new KeyPolicy(1, 1, "metering", List.of("*"), 0, 0, false));
         return new MessagesHandler(
                 policies,
-                new ProviderConfig("glm", endpoint, "provider-key"),
+                llm.gateway.testsupport.Fixtures.registry(),
+                llm.gateway.testsupport.Fixtures.providers(
+                        new ProviderConfig("glm", endpoint, "provider-key")),
                 client,
+                new llm.gateway.route.Breakers(java.time.Clock.systemUTC()),
                 metrics,
                 events::add);
     }

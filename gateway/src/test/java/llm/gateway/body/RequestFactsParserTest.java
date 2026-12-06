@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RequestFactsParserTest {
@@ -38,5 +39,16 @@ class RequestFactsParserTest {
     void emptyWhenBodyIsNotJsonWithAModel() {
         assertTrue(RequestFactsParser.parse("not json".getBytes(StandardCharsets.UTF_8)).isEmpty());
         assertTrue(RequestFactsParser.parse("{\"messages\":[]}".getBytes(StandardCharsets.UTF_8)).isEmpty());
+    }
+
+    @Test
+    void duplicateTopLevelModelFieldsAreRefused() {
+        // Two top-level "model" strings make the served model ambiguous: the
+        // facts walk and any model rewrite each pick their own occurrence.
+        // Refusing the body is the only answer that cannot split
+        // authorization from what the provider actually reads.
+        String json = "{\"model\":\"glm-5.3\",\"model\":\"glm-4.6\",\"messages\":[]}";
+        assertThrows(DuplicateModelFieldException.class,
+                () -> RequestFactsParser.parse(json.getBytes(StandardCharsets.UTF_8)));
     }
 }

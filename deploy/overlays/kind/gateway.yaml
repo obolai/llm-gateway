@@ -22,6 +22,10 @@ spec:
               value: "https://open.bigmodel.cn/api/anthropic"
             - name: GLM_API_KEY
               valueFrom: { secretKeyRef: { name: llm-secrets, key: glm-api-key } }
+            - name: DEEPSEEK_API_KEY
+              valueFrom: { secretKeyRef: { name: llm-secrets, key: deepseek-api-key, optional: true } }
+            - name: REGISTRY_PATH
+              value: "/etc/llm/registry/registry.yaml"
             - name: LLM_AUTH_MODE
               value: "postgres"
             - name: LLM_PG_URL
@@ -33,6 +37,13 @@ spec:
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
             initialDelaySeconds: 3
+          volumeMounts:
+            - name: model-registry
+              mountPath: /etc/llm/registry
+              readOnly: true
+      volumes:
+        - name: model-registry
+          configMap: { name: model-registry }
 ---
 apiVersion: v1
 kind: Service
