@@ -2,12 +2,14 @@
 
 ```yaml
 id: sdd-standard
-version: 0.1
+version: 0.2
 status: approved
 criticality: t2          # gate configuration is permanently top-tier — amending this
                          # document requires the deepest review the process knows
 supersedes: none
 amendments:
+  - 0.2 — retro harvest at the phase-3 merge (PR #2): five §8 registry rows
+    from execution-log rulings 3, 6, 7, 11.
   - 0.1 — ported from genie-agent sdd-standard v0.3 (adapted: solo-team
     provisions, llm-proxy defect-registry seeds, golden-bytes rule 7).
     Pre-phase-3 artifacts (2026-10-27 spec, 2026-10-28 plans) are grandfathered;
@@ -196,7 +198,7 @@ Each rule states its rationale. Rationale is what teaches; history is what ages.
 ## 8. Defect-pattern registry
 
 Each entry: the pattern and its check. New entries arrive only through the retro
-harvest (§10). Seeding entries — the first four are generic; the last three are scars
+harvest (§10). Seeding entries — the first four are generic; the next three are scars
 this repository actually earned in phases 0–2:
 
 | Pattern | Check |
@@ -208,6 +210,11 @@ this repository actually earned in phases 0–2:
 | Migration version ordering (`V2` sorts after `V10`) | Migrations listing test pins lexicographic discovery order from the jar classpath |
 | Smoke asserts HTTP 200 but not observable end-state | `make smoke-lite` asserts real state (key usable stream + non-stream, then revoked), never bare status codes |
 | Mutation and its audit row can disagree | Admin mutation tests assert the audit row inside the same transaction as the mutation |
+| Two parses of one body read different occurrences of a duplicated field (auth walk vs. forward splice — authorize one model, serve another) | Boundary rejects duplicate depth-1 keys any two paths read independently; a test pins the duplicate body → 400, not first-wins |
+| Plan silently inverts a spec decision and a shipped test pins the contrary behavior — the suite stays green and testifies for the drift | Plan approval walks every decision row against the plan's task text (deviation = logged ruling or spec amendment, pre-dispatch); final review treats a contrary pin as a defect even while green |
+| Unit-heterogeneous magnitudes in one column (CNY + USD prices) silently corrupt downstream math | Every magnitude carries its unit in the schema; the codec rejects unitless values; aggregation is per-unit |
+| Environment probe selects an instance mid-rollout (terminating pod) → false red on every deploy | Smoke selects instances by lifecycle phase (Running, not terminating) after waiting for rollout readiness |
+| Strict end-state assertion placed where traffic sharing the environment can perturb it → chronic false reds that erode gate trust | Deterministic assertions live in the suite; the smoke version warn-and-continues and names its deterministic home |
 
 ## 9. The scanner
 
