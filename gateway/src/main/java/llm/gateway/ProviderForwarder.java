@@ -63,18 +63,19 @@ final class ProviderForwarder {
                     : ModelSplice.rewrite(body, attempt.modelId());
             Map<String, String> forwardHeaders = new HashMap<>(ForwardHeaders.build(exchange.getRequestHeaders()));
             forwardHeaders.put("authorization", "Bearer " + attempt.config().apiKey());
-            // An attempt is timed only when its line will be written.
-            long attemptStart = requestLog.isDebugEnabled() ? System.nanoTime() : 0L;
+            // Read before the send, so the attempt's line can say how long the send took.
+            long attemptStart = System.nanoTime();
             ProviderResult result;
             try {
                 result = client.send(attempt.config().endpoint(), forwardBody, forwardHeaders);
             } catch (ProviderUnavailableException e) {
-                attemptFinished(requestLog, attempt, i + 1, null, describe(e), attemptStart);
+                String error = describe(e);
+                attemptFinished(requestLog, attempt, i + 1, null, error, attemptStart);
                 reportFailure(attempt.provider(), requestLog);
                 if (i == attempts.size() - 1) {
                     throw e;
                 }
-                attemptFailed(requestLog, attempt, i + 1, null, describe(e));
+                attemptFailed(requestLog, attempt, i + 1, null, error);
                 continue;
             }
             attemptFinished(requestLog, attempt, i + 1, result.status(), null, attemptStart);
@@ -124,7 +125,7 @@ final class ProviderForwarder {
                 "attempt", number);
     }
 
-    /** The per-attempt DEBUG line, written only at DEBUG — the only level at which an attempt is timed. */
+    /** The per-attempt line, written only at DEBUG — the level at which an operator opts into attempt timings. */
     private static void attemptFinished(Log requestLog, RouteAttempt attempt, int number,
                                         Integer status, String error, long attemptStart) {
         if (requestLog.isDebugEnabled()) {
