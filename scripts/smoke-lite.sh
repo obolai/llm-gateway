@@ -80,9 +80,9 @@ ready = [p for p in json.load(sys.stdin)["items"]
          and any(c.get("type") == "Ready" and c.get("status") == "True"
                  for c in p["status"].get("conditions", []))]
 print(ready[0]["metadata"]["name"])')
-LOADED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep "registry loaded:" || true)
+LOADED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep '"event":"registry_loaded"' || true)
 if [ -z "$LOADED" ]; then
-  echo "no 'registry loaded' line in $FIRST_POD logs"
+  echo "no registry_loaded line in $FIRST_POD logs"
   exit 1
 fi
 echo "$LOADED"
@@ -121,9 +121,9 @@ else
   echo "skip: deepseek key absent"
   # Fail-closed must be visible, not just tolerated: the startup line is the
   # operator-facing evidence that the provider is excluded from routing.
-  NOT_CONFIGURED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep "PROVIDER NOT CONFIGURED" || true)
+  NOT_CONFIGURED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep '"event":"provider_not_configured","provider":"deepseek"' || true)
   if [ -z "$NOT_CONFIGURED" ]; then
-    echo "expected 'PROVIDER NOT CONFIGURED, NOT ROUTING TO IT: deepseek' in $FIRST_POD logs"
+    echo "expected a provider_not_configured line naming deepseek in $FIRST_POD logs"
     exit 1
   fi
   echo "$NOT_CONFIGURED"
