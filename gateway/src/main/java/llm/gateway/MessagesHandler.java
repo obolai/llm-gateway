@@ -94,36 +94,38 @@ public final class MessagesHandler implements HttpHandler {
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
-        long start = System.nanoTime();
+        // The request line measures the whole request, from its arrival.
+        long arrival = System.nanoTime();
         RequestContext context = RequestContext.start();
         Log requestLog = log.with("requestId", context.requestId());
         String method = exchange.getRequestMethod();
         String path = exchange.getRequestURI().getPath();
         RequestOutcome outcome;
         try {
-            outcome = serve(exchange, context, requestLog, start);
+            outcome = serve(exchange, context, requestLog);
         } catch (ClientGone e) {
-            RequestLine.write(requestLog, method, path, e.outcome(), elapsedMs(start));
+            RequestLine.write(requestLog, method, path, e.outcome(), elapsedMs(arrival));
             throw e.cause();
         } catch (IOException e) {
             // The client left before an answer could be written. Nothing can be
             // added to the response; the request still leaves its line.
-            RequestLine.write(requestLog, method, path, disconnected(exchange, context, e), elapsedMs(start));
+            RequestLine.write(requestLog, method, path, disconnected(exchange, context, e), elapsedMs(arrival));
             throw e;
         } catch (RuntimeException e) {
-            RequestLine.write(requestLog, method, path, crashed(exchange, context, e), elapsedMs(start));
+            RequestLine.write(requestLog, method, path, crashed(exchange, context, e), elapsedMs(arrival));
             throw e;
         }
-        RequestLine.write(requestLog, method, path, outcome, elapsedMs(start));
+        RequestLine.write(requestLog, method, path, outcome, elapsedMs(arrival));
     }
 
     /**
      * The request path itself, reporting how the request ended. It learns about
      * the request as it goes and carries what it learned into the outcome;
      * {@code requestLog} is the logger every line about this request is
-     * written through.
+     * written through. The usage record is timed from the forward; the request
+     * line, by the caller, from arrival.
      */
-    private RequestOutcome serve(HttpExchange exchange, RequestContext context, Log requestLog, long start)
+    private RequestOutcome serve(HttpExchange exchange, RequestContext context, Log requestLog)
             throws IOException {
         KeyPolicy policy = authSource.lookup(bearerToken(exchange)).orElse(null);
         if (policy == null) {
@@ -183,6 +185,10 @@ public final class MessagesHandler implements HttpHandler {
                     "no provider is available to serve this model"), "route_refused", context, e);
         }
 
+        // The usage record's clock starts here, as it always has: time to first
+        // byte and latency describe the provider, not the key lookup or the
+        // client's upload.
+        long forwardStart = System.nanoTime();
         long ttftMs = -1;
         int status = 502; // intended status if we never learn the provider's
         UsageSnapshot snapshot = UsageSnapshot.ZERO;
@@ -234,7 +240,7 @@ public final class MessagesHandler implements HttpHandler {
                     int n;
                     while ((n = in.read(chunk)) != -1) {
                         if (ttftMs < 0) {
-                            ttftMs = elapsedMs(start);
+                            ttftMs = elapsedMs(forwardStart);
                         }
                         out.write(chunk, 0, n);
                         out.flush();
@@ -270,7 +276,7 @@ public final class MessagesHandler implements HttpHandler {
             // vanished mid-call, provider unreachable, socket died) — the
             // client is gone, but the meter must not be.
             metrics.request(status);
-            emitUsage(context, facts, policy, served, snapshot, status, ttftMs, elapsedMs(start));
+            emitUsage(context, facts, policy, served, snapshot, status, ttftMs, elapsedMs(forwardStart));
         }
 
         // Why the request ended as it did. A cut stream outranks the status

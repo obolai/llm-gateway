@@ -76,10 +76,13 @@ class RequestLineTest {
     void theReasonSetsTheLevelWhenTheStatusDoesNot() {
         // A vanished client or a cut stream was handled, so it is only notable.
         // A key database that could not be asked is the gateway's own fault: an
-        // error, although the client merely sees a 401.
+        // error, although the client merely sees a 401. So is an exception that
+        // escaped the request path, even when a 2xx status line had already
+        // gone out and the client never saw the crash.
         assertEquals(LogLevel.WARN, RequestLine.level(null, "client_disconnected"));
         assertEquals(LogLevel.WARN, RequestLine.level(200, "stream_aborted"));
         assertEquals(LogLevel.ERROR, RequestLine.level(401, "policy_lookup_failed"));
+        assertEquals(LogLevel.ERROR, RequestLine.level(200, "internal_error"));
         assertEquals(LogLevel.INFO, RequestLine.level(null, null));
     }
 

@@ -3,6 +3,7 @@ package llm.gateway;
 import com.fasterxml.jackson.databind.JsonNode;
 import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
+import llm.gateway.auth.KeyPolicySource;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderClient;
 import llm.gateway.proxy.ProviderConfig;
@@ -42,6 +43,8 @@ class RequestLogOutcomesTest {
     private static final String KEY = "sk-llm-log";
     private static final String NARROW_KEY = "sk-llm-narrow";
     private static final String MESSAGES = "{\"model\":\"glm-5.3\",\"messages\":[]}";
+    /** Long enough that a latency measured across it cannot be mistaken for one measured without it. */
+    private static final long SLOW_LOOKUP_MS = 600;
 
     private final LogCapture logs = new LogCapture();
     private final FakeKeyPolicySource policies = new FakeKeyPolicySource();
@@ -65,8 +68,15 @@ class RequestLogOutcomesTest {
 
     /** Boots a real gateway whose one configured provider is glm at the given endpoint. */
     private void boot(URI glmEndpoint) throws IOException {
+        boot(glmEndpoint, policies);
+    }
+
+    /** As above, authenticating through the given key source. */
+    private void boot(URI glmEndpoint, KeyPolicySource authSource) throws IOException {
         metrics = new Metrics();
-        gateway = new HttpGatewayServer(0, handler(glmEndpoint, new AnthropicProviderClient()), metrics);
+        registerKeys();
+        gateway = new HttpGatewayServer(0,
+                handler(glmEndpoint, new AnthropicProviderClient(), authSource), metrics);
     }
 
     private void boot(FakeProvider glm) throws IOException {
@@ -82,11 +92,20 @@ class RequestLogOutcomesTest {
     }
 
     private MessagesHandler handler(URI glmEndpoint, ProviderClient client) {
-        policies.put(KEY, new KeyPolicy(9, 1, "logging", List.of("*"), 0, 0, false));
-        policies.put(NARROW_KEY, new KeyPolicy(10, 1, "narrow", List.of("glm-4.6"), 0, 0, false));
-        return new MessagesHandler(policies, Fixtures.registry(),
+        registerKeys();
+        return handler(glmEndpoint, client, policies);
+    }
+
+    private MessagesHandler handler(URI glmEndpoint, ProviderClient client, KeyPolicySource authSource) {
+        return new MessagesHandler(authSource, Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm", glmEndpoint, "provider-key")),
                 client, new Breakers(Clock.systemUTC()), metrics, events::add, logs.log());
+    }
+
+    /** The two keys this suite's requests authenticate with. */
+    private void registerKeys() {
+        policies.put(KEY, new KeyPolicy(9, 1, "logging", List.of("*"), 0, 0, false));
+        policies.put(NARROW_KEY, new KeyPolicy(10, 1, "narrow", List.of("glm-4.6"), 0, 0, false));
     }
 
     private HttpResponse<String> post(String token, String body) throws Exception {
@@ -157,6 +176,40 @@ class RequestLogOutcomesTest {
         assertEquals(1, events.size());
         assertEquals(line.path("requestId").asText(), events.get(0).requestId(),
                 "the usage event and the log line must share the request id");
+    }
+
+    @Test
+    void theUsageEventIsTimedFromTheForwardAndTheLineFromArrival() throws Exception {
+        // Time to first byte and latency in the usage record describe the
+        // provider, so they start where the forward starts. A key lookup that
+        // takes most of a second is the request line's to report: that one is
+        // measured from arrival. The two latencies are compared with each
+        // other, so only a merged origin can fail this: a slow forward on a
+        // loaded machine makes both grow alike.
+        KeyPolicySource slow = token -> {
+            try {
+                Thread.sleep(SLOW_LOOKUP_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return policies.lookup(token);
+        };
+        FakeProvider glm = FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":7}}");
+        provider = glm;
+        boot(glm.baseUri().resolve("/v1/messages"), slow);
+
+        assertEquals(200, post(KEY, MESSAGES).statusCode());
+        JsonNode line = logs.await("request");
+
+        assertEquals(1, events.size());
+        UsageEvent event = events.get(0);
+        long lineLatency = line.path("latencyMs").asLong();
+        assertTrue(lineLatency - event.latencyMs() >= SLOW_LOOKUP_MS / 2,
+                "the lookup delay belongs to the line, not to the usage event: line " + lineLatency
+                        + " ms, usage event " + event.latencyMs() + " ms");
+        assertTrue(event.ttftMs() >= 0 && event.ttftMs() <= event.latencyMs(),
+                "time to first byte shares the usage event's origin: ttft " + event.ttftMs()
+                        + " ms, latency " + event.latencyMs() + " ms");
     }
 
     @Test

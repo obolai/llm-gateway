@@ -10,22 +10,25 @@ import llm.log.LogLevel;
  */
 final class RequestLine {
 
-    /** The one reason that is an error although its status is a 4xx. */
+    /** An error although the client saw a 4xx: the key database could not be asked. */
     private static final String POLICY_LOOKUP_FAILED = "policy_lookup_failed";
+    /** An error whatever status line went out: an exception escaped the request path. */
+    private static final String INTERNAL_ERROR = "internal_error";
 
     private RequestLine() {
     }
 
     /**
-     * ERROR when a person should look — a 5xx, or a key database that could not
-     * be asked (the client's key may be fine). WARN when the request was
-     * refused or cut short but handled. INFO otherwise.
+     * ERROR when a person should look — a 5xx, a key database that could not be
+     * asked (the client's key may be fine), or an exception that escaped the
+     * request path, even after a 2xx status line had gone out. WARN when the
+     * request was refused or cut short but handled. INFO otherwise.
      */
     static LogLevel level(Integer status, String reason) {
         if (status != null && status >= 500) {
             return LogLevel.ERROR;
         }
-        if (POLICY_LOOKUP_FAILED.equals(reason)) {
+        if (POLICY_LOOKUP_FAILED.equals(reason) || INTERNAL_ERROR.equals(reason)) {
             return LogLevel.ERROR;
         }
         return reason == null ? LogLevel.INFO : LogLevel.WARN;
