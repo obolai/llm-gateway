@@ -204,6 +204,31 @@ class AdminRequestLogTest {
     }
 
     @Test
+    void aCrashingRouteIsOneErrorLineWithItsStack() throws Exception {
+        // A route that throws — here, because no repository was wired behind
+        // it — answers 500 and leaves exactly one ERROR line, carrying the
+        // failure and its stack rather than only a status.
+        LogCapture crashLogs = new LogCapture();
+        try (AdminServer broken = new AdminServer(0, TOKEN, null, null, null, null, crashLogs.log())) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(broken.baseUrl() + "/teams"))
+                    .header("authorization", "Bearer " + TOKEN)
+                    .GET().build();
+            HttpResponse<String> response = HttpClient.newHttpClient().send(request,
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(500, response.statusCode());
+            JsonNode line = crashLogs.await("request");
+            assertRequestLine(line, "GET", "/teams", 500);
+            assertEquals("ERROR", line.path("level").asText(), line.toString());
+            assertEquals("internal_error", line.path("reason").asText(), line.toString());
+            assertTrue(line.path("error").asText().startsWith("java.lang.NullPointerException"),
+                    line.toString());
+            assertTrue(line.hasNonNull("stack"), line.toString());
+            assertEquals(1, crashLogs.raw().size(), crashLogs.raw().toString());
+        }
+    }
+
+    @Test
     void aDeadDatabaseIsOneErrorLine() throws Exception {
         // Repositories over a database that cannot be reached: the route still
         // answers 500, and the one line the request leaves says why, with the

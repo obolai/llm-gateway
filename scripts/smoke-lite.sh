@@ -149,7 +149,9 @@ if [ -z "$REQUEST_LINE" ]; then
   exit 1
 fi
 RID=$(printf '%s' "$REQUEST_LINE" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["requestId"])')
-if ! gateway_logs | grep "$RID" | grep -q '"inputTokens"'; then
+# A pod that vanished since the listing fails its own log read; its failure
+# must not fail the join, which only needs the usage line that was found.
+if ! { gateway_logs || true; } | grep "$RID" | grep -q '"inputTokens"'; then
   echo "request $RID has a request line but no usage event carrying its id"
   exit 1
 fi

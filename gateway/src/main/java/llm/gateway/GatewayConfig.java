@@ -30,6 +30,13 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
                             Map<String, ProviderConfig> providers,
                             Map<String, String> providerUrls) {     // name → base URL, credentials stripped, sorted
 
+    public GatewayConfig {
+        // Copied and sealed, in the order given: the loaded config is shared
+        // with the server wiring, and nothing may change it afterwards.
+        providers = Collections.unmodifiableMap(new LinkedHashMap<>(providers));
+        providerUrls = Collections.unmodifiableMap(new LinkedHashMap<>(providerUrls));
+    }
+
     private static final String DEFAULT_REGISTRY_PATH = "/etc/llm/registry/registry.yaml";
 
     /** The ports a socket can bind. */

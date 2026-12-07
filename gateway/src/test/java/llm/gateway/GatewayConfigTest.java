@@ -112,6 +112,22 @@ class GatewayConfigTest {
     }
 
     @Test
+    void theLoadedMapsCannotBeChangedAfterwards() {
+        // The loaded config is handed to the server wiring as it is. A map
+        // that could still be rewritten would let anyone reroute a provider
+        // or repaint the listening line after startup has finished.
+        GatewayConfig config = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString()), logger(), failures());
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> config.providers().put("deepseek", config.providers().get("glm")));
+        assertThrows(UnsupportedOperationException.class,
+                () -> config.providerUrls().put("deepseek", "https://api.deepseek.com/anthropic"));
+    }
+
+    @Test
     void postgresModeWithoutPasswordFailsFast() {
         Map<String, String> env = env("REGISTRY_PATH", REGISTRY.toString());
         IllegalStateException e = assertThrows(IllegalStateException.class,

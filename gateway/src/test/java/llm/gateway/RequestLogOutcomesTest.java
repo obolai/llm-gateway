@@ -178,8 +178,8 @@ class RequestLogOutcomesTest {
     @Test
     void successfulRequestLeavesOneInfoLine() throws Exception {
         // A plain non-streaming request: one INFO line, measured end to end,
-        // and nothing else in the capture. Its id is the usage event's id, which
-        // is what joins the log to the metered record.
+        // and at DEBUG only the per-attempt line before it — a stray warning
+        // fails this. Its id is the usage event's id, which joins the two.
         String providerBody = "{\"usage\":{\"input_tokens\":33,\"output_tokens\":12}}";
         boot(FakeProvider.startJson(200, providerBody));
 
@@ -187,6 +187,9 @@ class RequestLogOutcomesTest {
         assertEquals(200, response.statusCode());
         JsonNode line = theRequestLine();
 
+        assertEquals(List.of("attempt_finished", "request"),
+                logs.all().stream().map(l -> l.path("event").asText()).toList(),
+                () -> "the lines of a clean success: " + logs.raw());
         assertEquals("INFO", line.path("level").asText(), line.toString());
         assertEquals(200, line.path("status").asInt());
         assertEquals(1, line.path("attempts").asInt());
@@ -486,6 +489,40 @@ class RequestLogOutcomesTest {
         assertTrue(provider.capturedRequests().isEmpty(), "the request must never leave the gateway");
         assertTrue(logs.raw().stream().noneMatch(l -> l.contains(marker)),
                 () -> "the provider key reached the log: " + logs.raw());
+    }
+
+    @Test
+    void aStreamCutMidAnswerLeavesOneWarnLineAndNoUsageWarning() throws Exception {
+        // A client that closes mid-stream gets one WARN line under the status
+        // already sent, and no usage warning: a cut stream's zeros are
+        // expected, because its line already says why.
+        String firstEvent = "event: message_start\ndata: {\"type\":\"message_start\","
+                + "\"message\":{\"usage\":{\"input_tokens\":11}}}";
+        provider = FakeProvider.startSse(firstEvent,
+                "event: content_block_delta\ndata: {\"type\":\"content_block_delta\","
+                        + "\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}",
+                "event: message_stop\ndata: {\"type\":\"message_stop\"}");
+        metrics = new Metrics();
+        MessagesHandler handler = handler(provider.baseUri().resolve("/v1/messages"),
+                new AnthropicProviderClient());
+        String body = "{\"model\":\"glm-5.3\",\"stream\":true,\"messages\":[]}";
+        // The response stream takes exactly the provider's first event, then dies.
+        StubExchange exchange = StubExchange.postCut(KEY, body,
+                firstEvent.getBytes(StandardCharsets.UTF_8).length + 1);
+
+        handler.handle(exchange);
+
+        assertEquals(200, exchange.getResponseCode());
+        JsonNode line = theRequestLine();
+        assertEquals("WARN", line.path("level").asText(), line.toString());
+        assertEquals(200, line.path("status").asInt());
+        assertEquals("stream_aborted", line.path("reason").asText());
+        assertTrue(line.path("stream").asBoolean(false), "stream must be present and true: " + line);
+        assertEquals(1, logs.all().stream().filter(l -> "WARN".equals(l.path("level").asText())).count(),
+                "exactly one WARN line: " + logs.raw());
+        assertTrue(logs.all().stream().noneMatch(l -> "usage_unparseable".equals(l.path("event").asText())),
+                "a cut stream's zeros are expected: " + logs.raw());
+        assertEquals(1, events.size(), "a cut stream is still metered exactly once");
     }
 
     @Test
