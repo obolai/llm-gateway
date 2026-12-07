@@ -17,6 +17,7 @@ import llm.control.http.Dtos.TeamRequest;
 import llm.control.http.Dtos.TeamView;
 import llm.control.http.Dtos.UsageView;
 import llm.control.http.GenieErrors;
+import llm.log.Log;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -47,9 +48,11 @@ public final class AdminServer implements AutoCloseable {
     private final KeyRepository keys;
     private final AuditRepository audit;
     private final UsageRepository usage;
+    private final Log log;
 
     public AdminServer(int port, String adminToken, TeamRepository teams,
-                       KeyRepository keys, AuditRepository audit, UsageRepository usage) throws IOException {
+                       KeyRepository keys, AuditRepository audit, UsageRepository usage, Log log)
+            throws IOException {
         // Null when unconfigured: a blank token must not authenticate anything
         // (fail-closed, D11 — same contract as the gateway authenticator).
         this.expectedBearer = adminToken == null || adminToken.isBlank()
@@ -59,6 +62,7 @@ public final class AdminServer implements AutoCloseable {
         this.keys = keys;
         this.audit = audit;
         this.usage = usage;
+        this.log = log;
         server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/", this::handle);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -77,42 +81,61 @@ public final class AdminServer implements AutoCloseable {
     private void handle(HttpExchange exchange) throws IOException {
         String method = exchange.getRequestMethod();
         String path = exchange.getRequestURI().getPath();
+        if ("GET".equals(method) && "/healthz".equals(path)) {
+            healthz(exchange);   // probes are scrapes, not work: never logged
+            return;
+        }
+        long start = System.nanoTime();
+        String reason = null;
+        Throwable failure = null;
         try {
-            if ("GET".equals(method) && "/healthz".equals(path)) {
-                byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
-                exchange.sendResponseHeaders(200, body.length);
-                try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(body);
-                }
-                return;
-            }
-            if (!authorized(exchange)) {
-                respond(exchange, 401, GenieErrors.error(401, "unauthorized",
-                        "missing or invalid admin bearer token",
-                        "send Authorization: Bearer <LLM_ADMIN_TOKEN>"));
-                return;
-            }
-            switch (method + " " + route(path)) {
-                case "POST /teams" -> createTeam(exchange);
-                case "GET /teams" -> listTeams(exchange);
-                case "POST /keys" -> createKey(exchange);
-                case "GET /keys" -> listKeys(exchange);
-                case "DELETE /keys/{id}" -> revokeKey(exchange, path);
-                case "GET /usage" -> usage(exchange);
-                default -> respond(exchange, 404, GenieErrors.error(404, "not_found",
-                        "no such route: " + method + " " + path,
-                        "routes: POST|GET /keys, DELETE /keys/{id}, POST|GET /teams, GET /usage, GET /healthz"));
-            }
+            serve(exchange, method, path);
         } catch (UncheckedSQLException e) {
-            System.err.println("admin db error on " + method + " " + path + ": " + e.getMessage());
+            reason = "db_error";
+            failure = e;
             respondQuietly(exchange, 500, GenieErrors.error(500, "internal",
                     "database operation failed", "retry; if it persists, check control-plane logs"));
+        } catch (IOException e) {
+            // The client is gone; there is nothing left to write it.
+            reason = "client_disconnected";
         } catch (Exception e) {
-            System.err.println("admin error on " + method + " " + path + ": " + e);
+            reason = "internal_error";
+            failure = e;
             respondQuietly(exchange, 500, GenieErrors.error(500, "internal",
                     "unexpected server error", "retry; if it persists, check control-plane logs"));
         } finally {
             exchange.close();
+        }
+        AdminRequestLine.write(log, method, path, exchange.getResponseCode(), reason, failure,
+                (System.nanoTime() - start) / 1_000_000);
+    }
+
+    /** The liveness answer: a fixed body, no auth, no line. */
+    private void healthz(HttpExchange exchange) throws IOException {
+        byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(200, body.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(body);
+        }
+    }
+
+    private void serve(HttpExchange exchange, String method, String path) throws IOException {
+        if (!authorized(exchange)) {
+            respond(exchange, 401, GenieErrors.error(401, "unauthorized",
+                    "missing or invalid admin bearer token",
+                    "send Authorization: Bearer <LLM_ADMIN_TOKEN>"));
+            return;
+        }
+        switch (method + " " + route(path)) {
+            case "POST /teams" -> createTeam(exchange);
+            case "GET /teams" -> listTeams(exchange);
+            case "POST /keys" -> createKey(exchange);
+            case "GET /keys" -> listKeys(exchange);
+            case "DELETE /keys/{id}" -> revokeKey(exchange, path);
+            case "GET /usage" -> usage(exchange);
+            default -> respond(exchange, 404, GenieErrors.error(404, "not_found",
+                    "no such route: " + method + " " + path,
+                    "routes: POST|GET /keys, DELETE /keys/{id}, POST|GET /teams, GET /usage, GET /healthz"));
         }
     }
 

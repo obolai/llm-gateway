@@ -41,7 +41,7 @@ public final class LlmCli {
         String url = override(args, "--url", env("LLM_ADMIN_URL", "http://127.0.0.1:8081"));
         String token = override(args, "--token", System.getenv("LLM_ADMIN_TOKEN"));
         if (token == null || token.isBlank()) {
-            System.err.println("FATAL: LLM_ADMIN_TOKEN not set (or pass --token) — fail-closed, D11");
+            System.err.println("FATAL: LLM_ADMIN_TOKEN not set (or pass --token) — fail-closed");
             System.exit(2);
         }
         System.exit(run(url, token, withoutGlobalFlags(args)));

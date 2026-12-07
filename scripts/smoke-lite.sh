@@ -103,6 +103,21 @@ KEY=$(printf '%s' "$CREATED" | python3 -c 'import json,sys; print(json.load(sys.
 KEY_ID=$(printf '%s' "$CREATED" | python3 -c 'import json,sys; print(json.load(sys.stdin)["keyId"])')
 echo "key id: $KEY_ID (team $TEAM)"
 
+# The admin request line is the control-plane logger's live evidence.
+ADMIN_LINE=""
+for _ in $(seq 1 5); do
+  ADMIN_LINE=$(kubectl -n llm logs deployment/control-plane --since=2m 2>/dev/null | grep '"event":"request"' | grep '"path":"/keys"' | grep '"status":201' | tail -1 || true)
+  if [ -n "$ADMIN_LINE" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ -z "$ADMIN_LINE" ]; then
+  echo "expected a request line for POST /keys (201) in control-plane logs"
+  exit 1
+fi
+echo "admin request logged: $(printf '%s' "$ADMIN_LINE" | cut -c1-120)"
+
 echo "== gateway healthz + metrics"
 curl -fsS "$BASE/healthz" && echo
 curl -fsS "$BASE/metrics" | grep -q "^# TYPE gateway_requests_total counter$"

@@ -38,7 +38,7 @@ class AdminServerTest {
         new Migrations(DB).run();
         server = new AdminServer(0, TOKEN,
                 new TeamRepository(DB), new KeyRepository(DB), new AuditRepository(DB),
-                new UsageRepository(DB));
+                new UsageRepository(DB), LogCapture.silent());
         base = server.baseUrl();
     }
 

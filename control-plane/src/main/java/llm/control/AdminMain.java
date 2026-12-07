@@ -31,7 +31,7 @@ public final class AdminMain {
         try {
             server = new AdminServer(config.port(), config.adminToken(),
                     new TeamRepository(db), new KeyRepository(db), new AuditRepository(db),
-                    new UsageRepository(db));
+                    new UsageRepository(db), log);
         } catch (IOException e) {
             throw failures.fail("cannot bind port " + config.port(), e);
         }
