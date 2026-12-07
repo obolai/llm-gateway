@@ -18,7 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Captures the gateway's log lines for assertions: one instance holds a
  * sink-backed logger and every line written through it. Server tests poll
  * with {@link #await(String)} because their lines are written from request
- * threads.
+ * threads, and can wait for the thread that wrote a line to end before
+ * counting lines.
  */
 public final class LogCapture {
 
@@ -27,7 +28,14 @@ public final class LogCapture {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<String> lines = new CopyOnWriteArrayList<>();
-    private final Log log = Log.to("gateway", LogLevel.DEBUG, lines::add, Clock.systemUTC());
+    private volatile Thread lastWriter;
+    private final Log log = Log.to("gateway", LogLevel.DEBUG, this::record, Clock.systemUTC());
+
+    /** Records a line together with the thread that wrote it — for a request, its handler thread. */
+    private void record(String line) {
+        lastWriter = Thread.currentThread();
+        lines.add(line);
+    }
 
     /** A logger that discards everything: suites that only need to satisfy a constructor. */
     public static Log silent() {
@@ -74,9 +82,15 @@ public final class LogCapture {
         return List.copyOf(lines);
     }
 
+    /** The thread that wrote the latest line; null until one has been written. */
+    public Thread lastWriter() {
+        return lastWriter;
+    }
+
     /** Forgets every captured line, so a later request can be asserted on its own. */
     public void clear() {
         lines.clear();
+        lastWriter = null;
     }
 
     private List<JsonNode> withEvent(String event) {

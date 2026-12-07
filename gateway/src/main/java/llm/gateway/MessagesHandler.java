@@ -282,7 +282,8 @@ public final class MessagesHandler implements HttpHandler {
         // Why the request ended as it did. A cut stream outranks the status
         // line that was already sent, an unreachable provider outranks the 502
         // standing in for its answer, and any other non-2xx is the provider's
-        // own answer, passed through as it came.
+        // own answer, passed through as it came — a 3xx from a misconfigured
+        // endpoint included.
         String reason = null;
         String detail = null;
         if (streamCut) {
@@ -290,7 +291,7 @@ public final class MessagesHandler implements HttpHandler {
         } else if (unreachable != null) {
             reason = "provider_unreachable";
             detail = unreachable.getMessage();
-        } else if (status >= 400) {
+        } else if (status >= 300) {
             reason = "upstream_status";
         }
         return servedOutcome(context, served, attemptsMade, status, reason, detail, ttftMs, responseBytes);

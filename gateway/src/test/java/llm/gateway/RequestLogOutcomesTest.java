@@ -30,6 +30,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,6 +46,8 @@ class RequestLogOutcomesTest {
     private static final String MESSAGES = "{\"model\":\"glm-5.3\",\"messages\":[]}";
     /** Long enough that a latency measured across it cannot be mistaken for one measured without it. */
     private static final long SLOW_LOOKUP_MS = 600;
+    /** How long a request's handler thread may take to end after writing its line. */
+    private static final long HANDLER_EXIT_MS = 5_000;
 
     private final LogCapture logs = new LogCapture();
     private final FakeKeyPolicySource policies = new FakeKeyPolicySource();
@@ -121,11 +124,36 @@ class RequestLogOutcomesTest {
     private record Exchanged(HttpResponse<String> response, JsonNode line) {
     }
 
-    /** Sends one request over an emptied capture, so the line it awaits is that request's alone. */
+    /**
+     * The request line a request left, counted once the request is completely
+     * over. A duplicate would be written by the same handler thread right
+     * behind the first, so the count is taken only after that thread has
+     * ended: the server gives each request a thread of its own, which ends as
+     * soon as handle() returns, after its last write. Through a stub exchange
+     * the handler runs on this very thread, so handle() has already returned
+     * or thrown when the count is taken.
+     */
+    private JsonNode theRequestLine() throws InterruptedException {
+        JsonNode line = logs.await("request");
+        Thread writer = logs.lastWriter();
+        assertNotNull(writer, "a line has been awaited, so a thread wrote it");
+        if (writer != Thread.currentThread()) {
+            writer.join(HANDLER_EXIT_MS);
+            assertFalse(writer.isAlive(), "the request's handler thread never ended: " + logs.raw());
+        }
+        assertEquals(1, requestLineCount(), "a request leaves exactly one request line: " + logs.raw());
+        return line;
+    }
+
+    private long requestLineCount() {
+        return logs.all().stream().filter(l -> "request".equals(l.path("event").asText())).count();
+    }
+
+    /** Sends one request over an emptied capture, so the lines it counts are that request's alone. */
     private Exchanged exchange(String token, String body) throws Exception {
         logs.clear();
         HttpResponse<String> response = post(token, body);
-        return new Exchanged(response, logs.await("request"));
+        return new Exchanged(response, theRequestLine());
     }
 
     /** A body stream that never ends: every read hands back a full chunk. */
@@ -154,10 +182,8 @@ class RequestLogOutcomesTest {
 
         HttpResponse<String> response = post(KEY, MESSAGES);
         assertEquals(200, response.statusCode());
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
 
-        assertEquals(List.of("request"), logs.all().stream().map(l -> l.path("event").asText()).toList(),
-                "a request leaves exactly one line: " + logs.raw());
         assertEquals("INFO", line.path("level").asText(), line.toString());
         assertEquals(200, line.path("status").asInt());
         assertEquals(1, line.path("attempts").asInt());
@@ -176,6 +202,38 @@ class RequestLogOutcomesTest {
         assertEquals(1, events.size());
         assertEquals(line.path("requestId").asText(), events.get(0).requestId(),
                 "the usage event and the log line must share the request id");
+    }
+
+    @Test
+    void streamingRequestLeavesOneInfoLine() throws Exception {
+        // A streamed answer is one request like any other: one INFO line with
+        // the stream flag set and every byte the provider sent counted, the SSE
+        // framing included. The body is read to its end first, so the copy has
+        // run to completion before the line is looked at.
+        String[] events = {
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":11}}}",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}"};
+        // The provider writes each event followed by one newline.
+        long providerBytes = Arrays.stream(events)
+                .mapToLong(e -> e.getBytes(StandardCharsets.UTF_8).length + 1).sum();
+        boot(FakeProvider.startSse(events));
+        String body = "{\"model\":\"glm-5.3\",\"stream\":true,\"messages\":[]}";
+
+        HttpResponse<String> response = post(KEY, body);
+
+        assertEquals(200, response.statusCode());
+        assertEquals("text/event-stream", response.headers().firstValue("content-type").orElse(""));
+        assertEquals(providerBytes, response.body().length(), "what the client received");
+        JsonNode line = theRequestLine();
+        assertEquals("INFO", line.path("level").asText(), line.toString());
+        assertEquals(200, line.path("status").asInt());
+        assertTrue(line.path("stream").asBoolean(false), "stream must be present and true: " + line);
+        assertFalse(line.has("reason"), line.toString());
+        assertEquals(1, line.path("attempts").asInt());
+        assertEquals("home", line.path("routeReason").asText());
+        assertEquals(body.length(), line.path("requestBytes").asInt());
+        assertEquals(providerBytes, line.path("responseBytes").asLong());
     }
 
     @Test
@@ -199,7 +257,7 @@ class RequestLogOutcomesTest {
         boot(glm.baseUri().resolve("/v1/messages"), slow);
 
         assertEquals(200, post(KEY, MESSAGES).statusCode());
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
 
         assertEquals(1, events.size());
         UsageEvent event = events.get(0);
@@ -275,7 +333,7 @@ class RequestLogOutcomesTest {
 
         handler.handle(StubExchange.withBody(KEY, endlessBody(), null));
 
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
         assertEquals("WARN", line.path("level").asText(), line.toString());
         assertEquals(413, line.path("status").asInt());
         assertEquals("body_too_large", line.path("reason").asText());
@@ -296,7 +354,7 @@ class RequestLogOutcomesTest {
 
         handler.handle(StubExchange.withBody(KEY, broken, null));
 
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
         assertEquals("WARN", line.path("level").asText(), line.toString());
         assertEquals(400, line.path("status").asInt());
         assertEquals("unreadable_body", line.path("reason").asText());
@@ -315,7 +373,7 @@ class RequestLogOutcomesTest {
 
         assertEquals(502, post(KEY, MESSAGES).statusCode());
 
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
         assertEquals("ERROR", line.path("level").asText(), line.toString());
         assertEquals(502, line.path("status").asInt());
         assertEquals("provider_unreachable", line.path("reason").asText());
@@ -333,11 +391,29 @@ class RequestLogOutcomesTest {
 
         assertEquals(500, post(KEY, MESSAGES).statusCode());
 
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
         assertEquals("ERROR", line.path("level").asText(), line.toString());
         assertEquals(500, line.path("status").asInt());
         assertEquals("upstream_status", line.path("reason").asText());
         assertEquals(1, line.path("attempts").asInt());
+    }
+
+    @Test
+    void providerRedirectPassesThroughWithUpstreamStatus() throws Exception {
+        // A 3xx from a provider is not something the gateway acts on: it is the
+        // provider's own non-2xx answer, passed through untouched, and the line
+        // says where the status came from.
+        String providerBody = "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"moved\"}}";
+        boot(FakeProvider.startJson(302, providerBody));
+
+        HttpResponse<String> response = post(KEY, MESSAGES);
+
+        assertEquals(302, response.statusCode());
+        assertEquals(providerBody, response.body());
+        JsonNode line = theRequestLine();
+        assertEquals("WARN", line.path("level").asText(), line.toString());
+        assertEquals(302, line.path("status").asInt());
+        assertEquals("upstream_status", line.path("reason").asText());
     }
 
     @Test
@@ -351,7 +427,7 @@ class RequestLogOutcomesTest {
                 StubExchange.post(KEY, MESSAGES, "client vanished")));
 
         assertEquals("client vanished", vanished.getMessage());
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
         assertEquals("WARN", line.path("level").asText(), line.toString());
         assertEquals(200, line.path("status").asInt());
         assertEquals("client_disconnected", line.path("reason").asText());
@@ -370,7 +446,7 @@ class RequestLogOutcomesTest {
                 KEY, "{\"model\":\"no-such-model\",\"messages\":[]}", "client vanished")));
 
         assertEquals("client vanished", vanished.getMessage());
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
         assertEquals("WARN", line.path("level").asText(), line.toString());
         assertEquals(404, line.path("status").asInt());
         assertEquals("client_disconnected", line.path("reason").asText());
@@ -391,7 +467,7 @@ class RequestLogOutcomesTest {
                 () -> handler.handle(StubExchange.post(KEY, MESSAGES, null)));
 
         assertEquals("bug", escaped.getMessage());
-        JsonNode line = logs.await("request");
+        JsonNode line = theRequestLine();
         assertEquals("ERROR", line.path("level").asText(), line.toString());
         assertEquals(500, line.path("status").asInt());
         assertEquals("internal_error", line.path("reason").asText());
