@@ -1,0 +1,145 @@
+package llm.gateway;
+
+import com.sun.net.httpserver.HttpExchange;
+import llm.gateway.body.ModelSplice;
+import llm.gateway.body.RequestFacts;
+import llm.gateway.proxy.ForwardHeaders;
+import llm.gateway.proxy.ProviderClient;
+import llm.gateway.proxy.ProviderResult;
+import llm.gateway.proxy.ProviderUnavailableException;
+import llm.gateway.route.Breakers;
+import llm.gateway.route.CircuitBreaker;
+import llm.gateway.route.RouteAttempt;
+import llm.log.Log;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Runs the planned attempts in order and returns the hop that answered
+ * with its response. An attempt whose status is retryable (or whose
+ * connection failed) moves to the next hop after telling the breaker; the
+ * last attempt's response is final and passes through verbatim, whatever
+ * it says. The body bytes are re-addressed to each hop's provider model —
+ * the model value is the only field that ever changes, and it changes
+ * nothing when client and provider spellings already match ignoring case.
+ *
+ * <p>Every attempt leaves a DEBUG line through the request logger, a hop
+ * that is moved past leaves a WARN one, and a breaker that changes state
+ * says so here — the breaker itself stays free of logging.
+ */
+final class ProviderForwarder {
+
+    /** Provider statuses worth one more attempt elsewhere; anything else is a
+     * real answer (4xx included — the provider is healthy, the request is not).
+     * 429 and the whole 5xx class say "try another provider"; 529 in
+     * particular is the overloaded shape failover exists for. */
+    private static boolean retryable(int status) {
+        return status == 429 || (status >= 500 && status <= 599);
+    }
+
+    /** Which hop answered, with its response, and how many provider calls it took. */
+    record Served(RouteAttempt attempt, ProviderResult result, int attempts) {
+    }
+
+    private final ProviderClient client;
+    private final Breakers breakers;
+
+    ProviderForwarder(ProviderClient client, Breakers breakers) {
+        this.client = client;
+        this.breakers = breakers;
+    }
+
+    /** The hop that answered, after at most one failover; the last attempt's answer is final. */
+    Served forward(HttpExchange exchange, byte[] body, RequestFacts facts,
+                   List<RouteAttempt> attempts, Log requestLog)
+            throws IOException {
+        for (int i = 0; i < attempts.size(); i++) {
+            RouteAttempt attempt = attempts.get(i);
+            byte[] forwardBody = facts.model().equalsIgnoreCase(attempt.modelId())
+                    ? body
+                    : ModelSplice.rewrite(body, attempt.modelId());
+            Map<String, String> forwardHeaders = new HashMap<>(ForwardHeaders.build(exchange.getRequestHeaders()));
+            forwardHeaders.put("authorization", "Bearer " + attempt.config().apiKey());
+            // An attempt is timed only when its line will be written.
+            long attemptStart = requestLog.isDebugEnabled() ? System.nanoTime() : 0L;
+            ProviderResult result;
+            try {
+                result = client.send(attempt.config().endpoint(), forwardBody, forwardHeaders);
+            } catch (ProviderUnavailableException e) {
+                attemptFinished(requestLog, attempt, i + 1, null, describe(e), attemptStart);
+                reportFailure(attempt.provider(), requestLog);
+                if (i == attempts.size() - 1) {
+                    throw e;
+                }
+                attemptFailed(requestLog, attempt, i + 1, null, describe(e));
+                continue;
+            }
+            attemptFinished(requestLog, attempt, i + 1, result.status(), null, attemptStart);
+            boolean retryable = retryable(result.status());
+            if (retryable && i < attempts.size() - 1) {
+                result.body().close(); // release the pooled connection before moving on
+                reportFailure(attempt.provider(), requestLog);
+                attemptFailed(requestLog, attempt, i + 1, result.status(), null);
+                continue;
+            }
+            if (retryable) {
+                reportFailure(attempt.provider(), requestLog);
+            } else {
+                reportSuccess(attempt.provider(), requestLog);
+            }
+            return new Served(attempt, result, i + 1);
+        }
+        throw new IllegalStateException("planner produced no usable attempt");
+    }
+
+    /** Counts the failure, and says so when this is the one that opened the circuit. */
+    private void reportFailure(String provider, Log requestLog) {
+        CircuitBreaker breaker = breakers.forProvider(provider);
+        boolean wasOpen = "open".equals(breaker.state());
+        breaker.recordFailure();
+        if (!wasOpen && "open".equals(breaker.state())) {
+            requestLog.warn("circuit_open", "provider", provider);
+        }
+    }
+
+    /** Counts the success, and says so when it closed an open circuit. */
+    private void reportSuccess(String provider, Log requestLog) {
+        CircuitBreaker breaker = breakers.forProvider(provider);
+        if (!"closed".equals(breaker.state())) {
+            breaker.recordSuccess();
+            requestLog.info("circuit_close", "provider", provider);
+            return;
+        }
+        breaker.recordSuccess();
+    }
+
+    /** Says a hop failed and another is tried: the status it answered with, or the failure of its dial. */
+    private static void attemptFailed(Log requestLog, RouteAttempt attempt, int number,
+                                      Integer upstreamStatus, String error) {
+        requestLog.warn("attempt_failed", "provider", attempt.provider(),
+                "providerModel", attempt.modelId(), "upstreamStatus", upstreamStatus, "error", error,
+                "attempt", number);
+    }
+
+    /** The per-attempt DEBUG line, written only at DEBUG — the only level at which an attempt is timed. */
+    private static void attemptFinished(Log requestLog, RouteAttempt attempt, int number,
+                                        Integer status, String error, long attemptStart) {
+        if (requestLog.isDebugEnabled()) {
+            requestLog.debug("attempt_finished", "provider", attempt.provider(),
+                    "providerModel", attempt.modelId(), "status", status, "error", error,
+                    "attempt", number, "attemptMs", elapsedMs(attemptStart));
+        }
+    }
+
+    /** A failure as one string — its class and message — so a hop that is moved past never drags a stack along. */
+    private static String describe(Throwable failure) {
+        return failure.getClass().getName() + ": " + failure.getMessage();
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
+    }
+}
