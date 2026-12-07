@@ -7,6 +7,7 @@ import llm.contract.ModelEntry;
 import llm.contract.ModelRegistry;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
+import llm.gateway.auth.PolicyLookupException;
 import llm.gateway.body.DuplicateModelFieldException;
 import llm.gateway.body.ModelSplice;
 import llm.gateway.body.RequestBodyTee;
@@ -22,6 +23,7 @@ import llm.gateway.proxy.ProviderResult;
 import llm.gateway.proxy.Providers;
 import llm.gateway.proxy.ProviderUnavailableException;
 import llm.gateway.route.Breakers;
+import llm.gateway.route.CircuitBreaker;
 import llm.gateway.route.RouteAttempt;
 import llm.gateway.route.RoutePlanner;
 import llm.gateway.route.RouteRefusedException;
@@ -55,7 +57,10 @@ import java.util.function.Consumer;
  *
  * <p>However a request ends, it leaves exactly one {@code request} log line.
  * {@link #handle} writes it; {@link #serve} reports how the request ended, or
- * throws.
+ * throws. Along the way, whatever the request line cannot say is written
+ * through the same request logger, so every such line carries the request id:
+ * a hop that failed and was moved past, a circuit that opened or closed, a
+ * response whose usage could not be read.
  */
 public final class MessagesHandler implements HttpHandler {
 
@@ -127,7 +132,16 @@ public final class MessagesHandler implements HttpHandler {
      */
     private RequestOutcome serve(HttpExchange exchange, RequestContext context, Log requestLog)
             throws IOException {
-        KeyPolicy policy = authSource.lookup(bearerToken(exchange)).orElse(null);
+        KeyPolicy policy;
+        try {
+            policy = authSource.lookup(bearerToken(exchange)).orElse(null);
+        } catch (PolicyLookupException e) {
+            // The store could not be asked, which is no verdict on the key. The
+            // client gets the same 401 an unknown key gets; the line carries the
+            // failure itself, because this one is the gateway's own doing.
+            return RequestOutcome.rejectedWithStack(exchange, 401, AnthropicErrors.unauthorized(),
+                    "policy_lookup_failed", context, e);
+        }
         if (policy == null) {
             return RequestOutcome.rejected(exchange, 401, AnthropicErrors.unauthorized(), "unknown_key", context);
         }
@@ -179,8 +193,7 @@ public final class MessagesHandler implements HttpHandler {
             attempts = planner.plan(facts.model());
         } catch (RouteRefusedException e) {
             // The refusal reason names the missing provider — operator
-            // knowledge for the server log, never the client's body.
-            System.err.println("route refused: " + e.getMessage());
+            // knowledge for the request line's detail, never the client's body.
             return RequestOutcome.rejected(exchange, 502, AnthropicErrors.apiError(
                     "no provider is available to serve this model"), "route_refused", context, e);
         }
@@ -202,7 +215,7 @@ public final class MessagesHandler implements HttpHandler {
         boolean completed = false;
         long responseBytes = 0;
         try {
-            Served outcome = forwardWithFailover(exchange, tee.body(), facts, attempts);
+            Served outcome = forwardWithFailover(exchange, tee.body(), facts, attempts, requestLog);
             served = outcome.attempt();
             attemptsMade = outcome.attempts();
             ProviderResult result = outcome.result();
@@ -279,6 +292,12 @@ public final class MessagesHandler implements HttpHandler {
             emitUsage(context, facts, policy, served, snapshot, status, ttftMs, elapsedMs(forwardStart));
         }
 
+        // A cut stream's zeros are expected — its request line already says
+        // why — so only an answer that arrived in full qualifies.
+        if (completed && status >= 200 && status < 300 && UsageSnapshot.ZERO.equals(snapshot)) {
+            requestLog.warn("usage_unparseable", "provider", served.provider());
+        }
+
         // Why the request ended as it did. A cut stream outranks the status
         // line that was already sent, an unreachable provider outranks the 502
         // standing in for its answer, and any other non-2xx is the provider's
@@ -309,9 +328,13 @@ public final class MessagesHandler implements HttpHandler {
      * it says. The body bytes are re-addressed to each hop's provider model —
      * the model value is the only field that ever changes, and it changes
      * nothing when client and provider spellings already match ignoring case.
+     *
+     * <p>Every attempt leaves a DEBUG line through the request logger, a hop
+     * that is moved past leaves a WARN one, and a breaker that changes state
+     * says so here — the breaker itself stays free of logging.
      */
     private Served forwardWithFailover(HttpExchange exchange, byte[] body, RequestFacts facts,
-                                       List<RouteAttempt> attempts)
+                                       List<RouteAttempt> attempts, Log requestLog)
             throws IOException {
         for (int i = 0; i < attempts.size(); i++) {
             RouteAttempt attempt = attempts.get(i);
@@ -320,30 +343,80 @@ public final class MessagesHandler implements HttpHandler {
                     : ModelSplice.rewrite(body, attempt.modelId());
             Map<String, String> forwardHeaders = new HashMap<>(ForwardHeaders.build(exchange.getRequestHeaders()));
             forwardHeaders.put("authorization", "Bearer " + attempt.config().apiKey());
+            // An attempt is timed only when its line will be written.
+            long attemptStart = requestLog.isDebugEnabled() ? System.nanoTime() : 0L;
             ProviderResult result;
             try {
                 result = client.send(attempt.config().endpoint(), forwardBody, forwardHeaders);
             } catch (ProviderUnavailableException e) {
-                breakers.forProvider(attempt.provider()).recordFailure();
+                attemptFinished(requestLog, attempt, i + 1, null, describe(e), attemptStart);
+                reportFailure(attempt.provider(), requestLog);
                 if (i == attempts.size() - 1) {
                     throw e;
                 }
+                attemptFailed(requestLog, attempt, i + 1, null, describe(e));
                 continue;
             }
+            attemptFinished(requestLog, attempt, i + 1, result.status(), null, attemptStart);
             boolean retryable = retryable(result.status());
             if (retryable && i < attempts.size() - 1) {
                 result.body().close(); // release the pooled connection before moving on
-                breakers.forProvider(attempt.provider()).recordFailure();
+                reportFailure(attempt.provider(), requestLog);
+                attemptFailed(requestLog, attempt, i + 1, result.status(), null);
                 continue;
             }
             if (retryable) {
-                breakers.forProvider(attempt.provider()).recordFailure();
+                reportFailure(attempt.provider(), requestLog);
             } else {
-                breakers.forProvider(attempt.provider()).recordSuccess();
+                reportSuccess(attempt.provider(), requestLog);
             }
             return new Served(attempt, result, i + 1);
         }
         throw new IllegalStateException("planner produced no usable attempt");
+    }
+
+    /** Counts the failure, and says so when this is the one that opened the circuit. */
+    private void reportFailure(String provider, Log requestLog) {
+        CircuitBreaker breaker = breakers.forProvider(provider);
+        boolean wasOpen = "open".equals(breaker.state());
+        breaker.recordFailure();
+        if (!wasOpen && "open".equals(breaker.state())) {
+            requestLog.warn("circuit_open", "provider", provider);
+        }
+    }
+
+    /** Counts the success, and says so when it closed an open circuit. */
+    private void reportSuccess(String provider, Log requestLog) {
+        CircuitBreaker breaker = breakers.forProvider(provider);
+        if (!"closed".equals(breaker.state())) {
+            breaker.recordSuccess();
+            requestLog.info("circuit_close", "provider", provider);
+            return;
+        }
+        breaker.recordSuccess();
+    }
+
+    /** Says a hop failed and another is tried: the status it answered with, or the failure of its dial. */
+    private static void attemptFailed(Log requestLog, RouteAttempt attempt, int number,
+                                      Integer upstreamStatus, String error) {
+        requestLog.warn("attempt_failed", "provider", attempt.provider(),
+                "providerModel", attempt.modelId(), "upstreamStatus", upstreamStatus, "error", error,
+                "attempt", number);
+    }
+
+    /** The per-attempt DEBUG line, written only at DEBUG — the only level at which an attempt is timed. */
+    private static void attemptFinished(Log requestLog, RouteAttempt attempt, int number,
+                                        Integer status, String error, long attemptStart) {
+        if (requestLog.isDebugEnabled()) {
+            requestLog.debug("attempt_finished", "provider", attempt.provider(),
+                    "providerModel", attempt.modelId(), "status", status, "error", error,
+                    "attempt", number, "attemptMs", elapsedMs(attemptStart));
+        }
+    }
+
+    /** A failure as one string — its class and message — so a hop that is moved past never drags a stack along. */
+    private static String describe(Throwable failure) {
+        return failure.getClass().getName() + ": " + failure.getMessage();
     }
 
     /** The token after "Bearer " in the Authorization header, or "" when the

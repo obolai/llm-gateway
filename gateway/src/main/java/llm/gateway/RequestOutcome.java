@@ -32,6 +32,19 @@ record RequestOutcome(RequestContext context, Integer status, String reason, Str
                 null, null, null, null, 0, null, (long) body.length);
     }
 
+    /**
+     * Answers the client, then reports the rejection with the failure that
+     * caused it attached: its class and message as {@code error} and its trace
+     * as {@code stack}. For a refusal that is the gateway's own doing — a
+     * person should look — where the failure's message alone is not enough.
+     */
+    static RequestOutcome rejectedWithStack(HttpExchange exchange, int status, byte[] body, String reason,
+                                            RequestContext context, Throwable error) throws IOException {
+        respond(exchange, status, body);
+        return new RequestOutcome(context, status, reason, null, error,
+                null, null, null, 0, null, (long) body.length);
+    }
+
     /** Writes one Anthropic-shaped JSON answer: status line, content type, body. */
     static void respond(HttpExchange exchange, int status, byte[] body) throws IOException {
         exchange.getResponseHeaders().set("content-type", "application/json");

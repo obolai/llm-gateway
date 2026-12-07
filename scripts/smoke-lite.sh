@@ -178,8 +178,10 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   echo "failover response: $SERVED"
   kubectl -n llm get pods -l app=gateway -o name \
     | while read -r POD; do kubectl -n llm logs "${POD#pod/}" --since=2m 2>/dev/null; done \
-    | grep '"routeReason":"failover"' | tail -1 \
+    | grep '"routeReason":"failover"' | grep '"inputTokens"' | tail -1 \
     | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("failover metered:", e["provider"], e["providerModel"], e["routeReason"])'
+  gateway_logs | grep '"event":"attempt_failed"' | grep '"provider":"glm"' | tail -1 \
+    | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("glm attempt failed:", e.get("upstreamStatus") or e.get("error"))'
 
   restore_glm_url
   trap - EXIT

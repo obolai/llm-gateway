@@ -63,10 +63,9 @@ public final class PostgresKeyPolicySource implements KeyPolicySource {
         try {
             policy = query(hash);
         } catch (SQLException e) {
-            // fail-closed: an unreachable DB authenticates nothing (D11); the
-            // failure is NOT cached so recovery is visible on the next lookup
-            System.err.println("policy lookup failed — fail-closed: " + e.getMessage());
-            return Optional.empty();
+            // Reported to the caller, never answered as "no such key" — and
+            // never cached: the next lookup must see recovery, not this failure.
+            throw new PolicyLookupException(e);
         }
         sweepExpired(now);
         cache.put(hash, new Cached(policy, now.plus(TTL)));
