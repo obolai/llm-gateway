@@ -16,6 +16,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LlmCliTest {
@@ -39,11 +40,16 @@ class LlmCliTest {
     }
 
     private static int cli(String... args) {
+        return cliWith("cli-token", args);
+    }
+
+    /** The CLI with the given token, its stdout captured into {@link #lastOutput}. */
+    private static int cliWith(String token, String... args) {
         PrintStream out = System.out;
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         System.setOut(new PrintStream(captured, true, StandardCharsets.UTF_8));
         try {
-            return LlmCli.run(base, "cli-token", args);
+            return LlmCli.run(base, token, args);
         } finally {
             System.setOut(out);
             LlmCliTest.lastOutput = captured.toString(StandardCharsets.UTF_8);
@@ -106,6 +112,20 @@ class LlmCliTest {
 
         assertEquals(0, cli("usage", "--team", team, "--day", "2026-01-02"));
         assertTrue(lastOutput.contains("no usage events"), lastOutput);
+    }
+
+    @Test
+    void aTokenThatCannotBeSentStopsTheCliBeforeAnyRequest() {
+        // The token rides the Authorization header. The JDK's refusal of a bad
+        // header value quotes the whole value — the token, on the terminal —
+        // so the token is checked first, and the message names no value.
+        String marker = "SENTINEL_CLI_TOKEN_5c1d";
+
+        assertEquals(2, cliWith("cli-token-" + marker + "\n", "teams"));
+
+        assertEquals("FATAL: LLM_ADMIN_TOKEN is not a valid HTTP header value"
+                + System.lineSeparator(), lastOutput);
+        assertFalse(lastOutput.contains(marker), lastOutput);
     }
 
     @Test

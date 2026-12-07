@@ -11,6 +11,7 @@ import llm.gateway.body.RequestBodyTee;
 import llm.gateway.body.RequestFacts;
 import llm.gateway.body.RequestFactsParser;
 import llm.gateway.errors.AnthropicErrors;
+import llm.gateway.proxy.ForwardHeaders;
 import llm.gateway.proxy.Providers;
 import llm.gateway.route.Breakers;
 import llm.gateway.route.RouteAttempt;
@@ -19,6 +20,7 @@ import llm.gateway.route.RouteRefusedException;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Decides whether a request may be forwarded, and answers the client itself
@@ -47,7 +49,10 @@ final class RequestAdmission {
         };
     }
 
-    /** Identifies the key behind the bearer token and reads the body in full. */
+    /**
+     * Identifies the key behind the bearer token, checks that the headers the
+     * forward would carry can be sent, and reads the body in full.
+     */
     private Intake authenticateAndRead(HttpExchange exchange, RequestContext context) throws IOException {
         KeyPolicy policy;
         try {
@@ -64,6 +69,15 @@ final class RequestAdmission {
                     "unknown_key", context));
         }
         RequestContext identified = context.identified(policy);
+        if (!forwardable(ForwardHeaders.build(exchange.getRequestHeaders()))) {
+            // The HTTP client refuses such a value with an exception that
+            // quotes it, and what a client wrote in a header has no place on
+            // a log line. So the answer and the line both state the rule,
+            // never the header.
+            return new Refused(RequestOutcome.rejected(exchange, 400,
+                    AnthropicErrors.badRequest("request headers contain characters that cannot be forwarded"),
+                    "invalid_header", identified));
+        }
         RequestBodyTee.TeeResult tee;
         try {
             tee = RequestBodyTee.read(exchange.getRequestBody());
@@ -128,5 +142,22 @@ final class RequestAdmission {
     private static String bearerToken(HttpExchange exchange) {
         String header = exchange.getRequestHeaders().getFirst("Authorization");
         return header != null && header.startsWith("Bearer ") ? header.substring(7) : "";
+    }
+
+    /**
+     * True when every header value the forward would send is printable ASCII
+     * or a tab. Anything else is refused here, where the client can still be
+     * answered, rather than by the HTTP client, whose refusal quotes the value.
+     */
+    private static boolean forwardable(Map<String, String> forwardHeaders) {
+        for (String value : forwardHeaders.values()) {
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if ((c < 0x20 || c > 0x7E) && c != '\t') {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 }

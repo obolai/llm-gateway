@@ -22,7 +22,7 @@ public enum LogLevel {
             }
         }
         throw new IllegalArgumentException(
-                "LOG_LEVEL '" + trimmed + "' is not one of " + ACCEPTED);
+                "LOG_LEVEL '" + LogJson.echo(trimmed) + "' is not one of " + ACCEPTED);
     }
 
     /** A threshold admits its own level and every more severe one. */

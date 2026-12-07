@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -44,6 +45,8 @@ class RequestLogOutcomesTest {
     private static final String KEY = "sk-llm-log";
     private static final String NARROW_KEY = "sk-llm-narrow";
     private static final String MESSAGES = "{\"model\":\"glm-5.3\",\"messages\":[]}";
+    /** A plain provider answer whose usage reads cleanly. */
+    private static final String SERVED_BODY = "{\"usage\":{\"input_tokens\":33,\"output_tokens\":12}}";
     /** Long enough that a latency measured across it cannot be mistaken for one measured without it. */
     private static final long SLOW_LOOKUP_MS = 600;
     /** How long a request's handler thread may take to end after writing its line. */
@@ -452,6 +455,61 @@ class RequestLogOutcomesTest {
         assertEquals("client_disconnected", line.path("reason").asText());
         assertEquals("java.io.IOException: client vanished", line.path("detail").asText());
         assertEquals(0, line.path("attempts").asInt());
+    }
+
+    @Test
+    void aProviderKeyThatCannotBeSentIsA502AndNeverReachesTheLog() throws Exception {
+        // Startup refuses such a key; the client is the defence behind it.
+        // Configured anyway, the JDK would reject the header with an exception
+        // that quotes the key — so the request ends as an ordinary 502.
+        String marker = "SENTINEL_PROVIDER_KEY_5c1d";
+        provider = FakeProvider.startJson(200, SERVED_BODY);
+        metrics = new Metrics();
+        registerKeys();
+        MessagesHandler handler = new MessagesHandler(policies, Fixtures.registry(),
+                Fixtures.providers(new ProviderConfig("glm",
+                        provider.baseUri().resolve("/v1/messages"), "sk-" + marker + "\n")),
+                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
+                events::add, logs.log());
+        StubExchange exchange = StubExchange.post(KEY, MESSAGES, null);
+
+        assertDoesNotThrow(() -> handler.handle(exchange),
+                () -> "the rejected header escaped the handler; lines so far: " + logs.raw());
+
+        assertEquals(502, exchange.getResponseCode());
+        JsonNode line = theRequestLine();
+        assertEquals("ERROR", line.path("level").asText(), line.toString());
+        assertEquals(502, line.path("status").asInt());
+        assertEquals("provider_unreachable", line.path("reason").asText());
+        assertEquals("provider request rejected before it was sent", line.path("detail").asText());
+        assertFalse(line.has("error"), "nothing is attached that could quote the key: " + line);
+        assertTrue(provider.capturedRequests().isEmpty(), "the request must never leave the gateway");
+        assertTrue(logs.raw().stream().noneMatch(l -> l.contains(marker)),
+                () -> "the provider key reached the log: " + logs.raw());
+    }
+
+    @Test
+    void aHeaderThatCannotBeForwardedIsRefusedBeforeAnyProviderIsDialled() throws Exception {
+        // A forwarded header carrying a byte the HTTP client refuses would end
+        // in an exception that quotes it onto its own request line. The request
+        // is refused at the boundary: a 400, no provider dialled, no header text.
+        String marker = "SENTINEL_HEADER_5c1d";
+        MessagesHandler handler = stubHandler(new AnthropicProviderClient());
+        StubExchange exchange = StubExchange.post(KEY, MESSAGES, null);
+        exchange.getRequestHeaders().add("anthropic-beta", "x" + marker + "\u007Fy");
+
+        handler.handle(exchange);
+
+        assertEquals(400, exchange.getResponseCode());
+        JsonNode line = theRequestLine();
+        assertEquals("WARN", line.path("level").asText(), line.toString());
+        assertEquals(400, line.path("status").asInt());
+        assertEquals("invalid_header", line.path("reason").asText());
+        assertEquals(0, line.path("attempts").asInt(), line.toString());
+        assertTrue(provider.capturedRequests().isEmpty(), "no provider may be dialled");
+        assertTrue(events.isEmpty(), "nothing was forwarded, so nothing is metered");
+        assertTrue(logs.raw().stream().noneMatch(l -> l.contains(marker)),
+                () -> "the header reached the log: " + logs.raw());
     }
 
     @Test

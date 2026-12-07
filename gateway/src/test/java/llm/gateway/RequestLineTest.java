@@ -59,6 +59,7 @@ class RequestLineTest {
                 new LevelCase(200, null, LogLevel.INFO),
                 new LevelCase(201, null, LogLevel.INFO),
                 new LevelCase(400, "unreadable_body", LogLevel.WARN),
+                new LevelCase(400, "invalid_header", LogLevel.WARN),
                 new LevelCase(401, "unknown_key", LogLevel.WARN),
                 new LevelCase(403, "model_not_allowed", LogLevel.WARN),
                 new LevelCase(404, "unknown_model", LogLevel.WARN),

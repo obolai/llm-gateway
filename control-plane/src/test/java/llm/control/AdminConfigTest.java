@@ -129,4 +129,41 @@ class AdminConfigTest {
         assertEquals("LLM_ADMIN_PORT 'x' is not a port number",
                 failureLine().path("detail").asText());
     }
+
+    @Test
+    void aPortNoSocketCanBindFailsFast() {
+        // 70000 parses as an integer and 0 asks the OS for a port; neither is
+        // a port to listen on. Startup says so in one line rather than dying
+        // at bind time with a raw trace.
+        for (String port : List.of("70000", "0")) {
+            lines.clear();
+            exits.clear();
+            Map<String, String> env = allVariables();
+            env.put("LLM_ADMIN_PORT", port);
+
+            assertThrows(IllegalStateException.class,
+                    () -> AdminConfig.load(env, logger(), failures()));
+
+            assertEquals(List.of(2), exits, exits::toString);
+            assertEquals("LLM_ADMIN_PORT '" + port + "' is not a port number",
+                    failureLine().path("detail").asText());
+        }
+    }
+
+    @Test
+    void aLongQuotedConfigValueIsCutToSixtyFourCharacters() {
+        // A mis-pasted value in a port variable may be a secret. The detail
+        // quotes enough to recognise the mistake and drops the rest.
+        String value = "not-a-port-" + "x".repeat(64) + "SENTINEL_PORT_TAIL_5c1d";
+        Map<String, String> env = allVariables();
+        env.put("LLM_ADMIN_PORT", value);
+
+        assertThrows(IllegalStateException.class,
+                () -> AdminConfig.load(env, logger(), failures()));
+
+        assertEquals("LLM_ADMIN_PORT '" + value.substring(0, 64) + "…' is not a port number",
+                failureLine().path("detail").asText());
+        assertTrue(lines.stream().noneMatch(l -> l.contains("SENTINEL_PORT_TAIL_5c1d")),
+                () -> "the tail of the value was printed: " + lines);
+    }
 }

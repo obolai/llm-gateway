@@ -25,7 +25,9 @@ class NoRawPrintTest {
 
     private static final Path MAIN_SOURCES = Path.of("src/main/java");
 
-    private static final Pattern RAW_PRINT = Pattern.compile("System\\.(out|err)|printStackTrace");
+    private static final Pattern RAW_PRINT = Pattern.compile(
+            "System\\.(out|err|console|getLogger)|printStackTrace|java\\.util\\.logging"
+                    + "|FileDescriptor\\.(out|err)|import static java\\.lang\\.System\\.\\*");
 
     private static final Map<String, Integer> EXPECTED = Map.of("llm/log/Log.java System.err", 1);
 
@@ -46,8 +48,7 @@ class NoRawPrintTest {
     private static void scan(Path source, Map<String, Integer> actual) throws IOException {
         Matcher matcher = RAW_PRINT.matcher(Files.readString(source));
         while (matcher.find()) {
-            String token = matcher.group(1) == null ? "printStackTrace" : "System." + matcher.group(1);
-            String key = MAIN_SOURCES.relativize(source).toString().replace('\\', '/') + " " + token;
+            String key = MAIN_SOURCES.relativize(source).toString().replace('\\', '/') + " " + matcher.group();
             actual.merge(key, 1, Integer::sum);
         }
     }

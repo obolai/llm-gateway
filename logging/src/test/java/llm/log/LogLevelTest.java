@@ -43,6 +43,19 @@ class LogLevelTest {
     }
 
     @Test
+    void aLongRejectedValueIsQuotedOnlyInPart() {
+        // The rejected value reaches the operator through a startup line, and
+        // a mis-pasted value may be a secret: the message quotes its first 64
+        // characters and no more.
+        String value = "x".repeat(70) + "SENTINEL_LEVEL_TAIL_5c1d";
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> LogLevel.parse(value));
+        assertEquals("LOG_LEVEL '" + "x".repeat(64) + "…' is not one of DEBUG, INFO, WARN, ERROR",
+                e.getMessage());
+        assertFalse(e.getMessage().contains("SENTINEL_LEVEL_TAIL_5c1d"), e.getMessage());
+    }
+
+    @Test
     void nonAsciiLettersNeverFoldOntoALevelName() {
         // Turkish dotless "i" uppercases onto ASCII "I"; only ASCII case
         // folding counts, so this must be a configuration error.

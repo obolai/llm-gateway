@@ -1,5 +1,6 @@
 package llm.log;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -88,6 +89,21 @@ class LogJsonTest {
                 new LogEvent(TIME, LogLevel.WARN, "gateway", "route_refused", fields, null));
         assertTrue(line.contains("\"detail\":\"say \\\"hi\\\"\\nthen left\""), line);
         assertFalse(line.contains("\n"), line);
+    }
+
+    @Test
+    void nonAsciiCharactersAreEscapedSoEveryLineIsAscii() throws IOException {
+        // Whatever collects the lines reads bytes. A raw non-ASCII character
+        // — a Unicode line separator that is not LF included — would then
+        // depend on the reader's charset, so everything outside ASCII is
+        // escaped: the line is pure ASCII and the value still reads back whole.
+        String detail = "caf\u00e9 \u2028end";
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("detail", detail);
+        String line = LogJson.serialize(
+                new LogEvent(TIME, LogLevel.WARN, "gateway", "route_refused", fields, null));
+        assertTrue(line.chars().allMatch(c -> c < 0x80), "not ASCII: " + line);
+        assertEquals(detail, new ObjectMapper().readTree(line).path("detail").asText());
     }
 
     @Test

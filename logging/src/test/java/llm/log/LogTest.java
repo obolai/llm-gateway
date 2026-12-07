@@ -1,7 +1,10 @@
 package llm.log;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -53,6 +56,8 @@ class LogTest {
             return fixed;
         }
     }
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final List<String> lines = new ArrayList<>();
     private final CountingClock clock = new CountingClock(TIME);
@@ -234,6 +239,57 @@ class LogTest {
         // never at request time.
         assertThrows(NullPointerException.class,
                 () -> Log.to("gateway", null, lines::add, clock));
+    }
+
+    @Test
+    void aLongFieldValueIsCutToOneThousandCharacters() throws IOException {
+        // A line is bounded. Text handed to the logger may be a client's — a
+        // path, a model name — so anything over 1,000 characters is cut there
+        // and marked with an ellipsis.
+        logger(LogLevel.INFO).info("request", "path", "x".repeat(5_000));
+        assertEquals("x".repeat(1_000) + "…", oneLine().path("path").asText());
+    }
+
+    @Test
+    void aThousandCharacterValueIsLeftWhole() throws IOException {
+        // The cap cuts only what exceeds it: exactly 1,000 characters is
+        // written as it came.
+        logger(LogLevel.INFO).info("request", "path", "x".repeat(1_000));
+        assertEquals("x".repeat(1_000), oneLine().path("path").asText());
+    }
+
+    @Test
+    void aBoundFieldIsCutLikeACallField() throws IOException {
+        // A bound field rides every line a logger writes, so it is bounded
+        // by the same rule as the fields of a single call.
+        logger(LogLevel.INFO).with("model", "m".repeat(5_000)).info("request");
+        assertEquals("m".repeat(1_000) + "…", oneLine().path("model").asText());
+    }
+
+    @Test
+    void aLongErrorMessageIsCutAndItsStackIsNot() throws IOException {
+        // An exception's message is quoted whole, by whoever threw it, so it
+        // is cut like any other text. The stack is the trail an operator
+        // follows to the cause, and is written in full.
+        String message = "e".repeat(5_000);
+        logger(LogLevel.ERROR).error("request", new IllegalStateException(message), "status", 500);
+        JsonNode line = oneLine();
+        assertEquals(("java.lang.IllegalStateException: " + message).substring(0, 1_000) + "…",
+                line.path("error").asText());
+        assertTrue(line.path("stack").asText().startsWith(
+                "java.lang.IllegalStateException: " + message + "\n\tat "), line.path("stack").asText());
+    }
+
+    @Test
+    void aLongStringInsideAMapIsCutToo() throws IOException {
+        // A map field carries strings of its own; the bound holds inside it.
+        logger(LogLevel.INFO).info("listening", "providers", Map.of("glm", "u".repeat(5_000)));
+        assertEquals("u".repeat(1_000) + "…", oneLine().path("providers").path("glm").asText());
+    }
+
+    private JsonNode oneLine() throws IOException {
+        assertEquals(1, lines.size(), lines::toString);
+        return JSON.readTree(lines.get(0));
     }
 
     private void assertOneFallback(Runnable call, String detailNeedle) {

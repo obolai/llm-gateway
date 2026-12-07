@@ -274,7 +274,18 @@ public final class AdminServer implements AutoCloseable {
     }
 
     private void usage(HttpExchange exchange) throws IOException {
-        Map<String, String> params = query(exchange.getRequestURI().getRawQuery());
+        Map<String, String> params;
+        try {
+            params = query(exchange.getRequestURI().getRawQuery());
+        } catch (IllegalArgumentException e) {
+            // A query that is not validly percent-encoded is the client's
+            // mistake, not a server failure: a 400, with nothing of the
+            // query repeated in the answer or attached to the line.
+            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+                    "query string is not validly percent-encoded",
+                    "percent-encode the query string; day must be an ISO date like 2026-10-27"));
+            return;
+        }
         try {
             List<Map<String, Object>> events = usage.recent(params.get("team"), params.get("day"));
             respond(exchange, 200, AdminJson.MAPPER.writeValueAsBytes(new UsageView(events)));

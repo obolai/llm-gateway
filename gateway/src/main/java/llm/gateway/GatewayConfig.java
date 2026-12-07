@@ -7,6 +7,7 @@ import llm.gateway.auth.PostgresKeyPolicySource;
 import llm.gateway.auth.StaticKeyPolicySource;
 import llm.gateway.proxy.ProviderConfig;
 import llm.log.Log;
+import llm.log.LogJson;
 import llm.log.StartupFailures;
 
 import java.io.IOException;
@@ -27,9 +28,13 @@ import java.util.TreeMap;
  */
 public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry registry,
                             Map<String, ProviderConfig> providers,
-                            Map<String, String> providerUrls) {     // name → base URL, sorted
+                            Map<String, String> providerUrls) {     // name → base URL, credentials stripped, sorted
 
     private static final String DEFAULT_REGISTRY_PATH = "/etc/llm/registry/registry.yaml";
+
+    /** The ports a socket can bind. */
+    private static final int MIN_PORT = 1;
+    private static final int MAX_PORT = 65535;
 
     /** name → default base URL; iteration order is the provider declaration order. */
     private static final Map<String, String> DEFAULT_BASE_URLS = defaults();
@@ -52,11 +57,12 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
 
     private static int port(Map<String, String> env, StartupFailures failures) {
         String value = env(env, "GATEWAY_PORT", "8080");
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            throw failures.fail("GATEWAY_PORT '" + value + "' is not a port number");
+        if (!isPort(value)) {
+            // The value is quoted in part: a port variable holding something
+            // else may be holding a credential pasted into the wrong place.
+            throw failures.fail("GATEWAY_PORT '" + LogJson.echo(value) + "' is not a port number");
         }
+        return Integer.parseInt(value);
     }
 
     /** Postgres is the real mode; static is the bootstrap mode that needs no database. */
@@ -91,17 +97,37 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
                 log.warn("provider_not_configured", "provider", name);
                 continue;
             }
+            if (!isHeaderValue(apiKey)) {
+                // The key rides a request header, so anything the HTTP client
+                // would refuse can never reach a provider. Named, never shown.
+                throw failures.fail(var + "_API_KEY is not a valid HTTP header value");
+            }
             String baseUrl = env(env, var + "_BASE_URL", provider.getValue());
+            URI base;
             URI endpoint;
             try {
+                base = URI.create(baseUrl);
                 endpoint = URI.create(baseUrl + "/v1/messages");
             } catch (IllegalArgumentException e) {
                 throw failures.fail(var + "_BASE_URL is not a valid URL");
             }
             configs.put(name, new ProviderConfig(name, endpoint, apiKey));
-            urls.put(name, baseUrl);
+            urls.put(name, shownUrl(base));
         }
         return new ProviderSetup(configs, urls);
+    }
+
+    /**
+     * The base URL as the listening line may show it: scheme, host, port and
+     * path. Userinfo and query are left out — a URL is configuration, and
+     * either can carry a credential.
+     */
+    private static String shownUrl(URI base) {
+        String authority = base.getRawAuthority() == null ? "" : base.getRawAuthority();
+        if (base.getRawUserInfo() != null) {
+            authority = authority.substring(base.getRawUserInfo().length() + 1);
+        }
+        return base.getScheme() + "://" + authority + base.getRawPath();
     }
 
     private static ModelRegistry registry(Map<String, String> env, Log log, StartupFailures failures) {
@@ -110,7 +136,9 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
         try {
             yaml = Files.readString(Path.of(path));
         } catch (IOException | RuntimeException e) {
-            throw failures.fail("registry unreadable at " + path);
+            // The cause travels with the line: it is what separates a missing
+            // file from one that cannot be opened.
+            throw failures.fail("registry unreadable at " + path, e);
         }
         ModelRegistry registry;
         try {
@@ -126,5 +154,26 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
     private static String env(Map<String, String> env, String name, String fallback) {
         String value = env.get(name);
         return value == null || value.isBlank() ? fallback : value;
+    }
+
+    /** Printable ASCII only — narrower than what the HTTP client takes, so such a value is always sent as written. */
+    private static boolean isHeaderValue(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 0x20 || c > 0x7E) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A decimal number a socket can bind: 1 through 65535. */
+    private static boolean isPort(String value) {
+        try {
+            int port = Integer.parseInt(value);
+            return port >= MIN_PORT && port <= MAX_PORT;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 }

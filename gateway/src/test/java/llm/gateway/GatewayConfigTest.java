@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -137,6 +138,9 @@ class GatewayConfigTest {
 
     @Test
     void unreachableRegistryFileFailsFast() {
+        // A registry that cannot be read is one startup failure. "Unreadable"
+        // covers a missing file and a file that cannot be opened; the attached
+        // cause is what tells an operator which of the two it is.
         Map<String, String> env = env(
                 "LLM_AUTH_MODE", "static",
                 "GLM_API_KEY", "sk-glm-test",
@@ -144,8 +148,11 @@ class GatewayConfigTest {
         IllegalStateException e = assertThrows(IllegalStateException.class,
                 () -> GatewayConfig.load(env, logger(), failures()));
         assertEquals(List.of(2), exits, exits::toString);
-        assertEquals("registry unreadable at /no/such/registry.yaml",
-                failureLine().path("detail").asText());
+        JsonNode line = failureLine();
+        assertEquals("registry unreadable at /no/such/registry.yaml", line.path("detail").asText());
+        assertTrue(line.path("error").asText().startsWith("java.nio.file.NoSuchFileException"),
+                line.toString());
+        assertTrue(line.hasNonNull("stack"), line.toString());
     }
 
     @Test
@@ -167,6 +174,37 @@ class GatewayConfigTest {
     }
 
     @Test
+    void aProviderKeyThatCannotBeSentFailsFastAndIsNeverNamed() {
+        // A key the HTTP client would refuse to send — a secret with a trailing
+        // newline, or a control character inside it — fails startup. The line
+        // names the variable and never the key: the value is a secret.
+        String marker = "SENTINEL_PROVIDER_KEY_5c1d";
+        for (String key : List.of("sk-" + marker + "\n", "sk-" + marker + "\u007Ftail")) {
+            lines.clear();
+            exits.clear();
+            Map<String, String> env = env(
+                    "LLM_AUTH_MODE", "static",
+                    "GLM_API_KEY", key,
+                    "REGISTRY_PATH", REGISTRY.toString());
+
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> GatewayConfig.load(env, logger(), failures()));
+
+            assertEquals("GLM_API_KEY is not a valid HTTP header value", e.getMessage());
+            assertEquals(List.of(2), exits, exits::toString);
+            List<String> events = lines.stream().map(this::parse)
+                    .map(node -> node.path("event").asText()).toList();
+            assertEquals(List.of("starting", "startup_failed"), events, lines::toString);
+            JsonNode line = failureLine();
+            assertEquals("ERROR", line.path("level").asText(), line.toString());
+            assertEquals("GLM_API_KEY is not a valid HTTP header value", line.path("detail").asText());
+            assertFalse(line.has("error"), "a refused key attaches nothing: " + line);
+            assertTrue(lines.stream().noneMatch(l -> l.contains(marker)),
+                    () -> "the key reached a log line: " + lines);
+        }
+    }
+
+    @Test
     void nonNumericPortFailsFast() {
         Map<String, String> env = env(
                 "LLM_AUTH_MODE", "static",
@@ -177,6 +215,70 @@ class GatewayConfigTest {
         assertEquals(List.of(2), exits, exits::toString);
         assertEquals("GATEWAY_PORT 'abc' is not a port number",
                 failureLine().path("detail").asText());
+    }
+
+    @Test
+    void aPortNoSocketCanBindFailsFast() {
+        // 70000 parses as an integer and 0 asks the OS for a port; neither is
+        // a port to listen on. Startup says so in one line rather than dying
+        // at bind time with a raw trace.
+        for (String port : List.of("70000", "0")) {
+            lines.clear();
+            exits.clear();
+            Map<String, String> env = env(
+                    "LLM_AUTH_MODE", "static",
+                    "GATEWAY_PORT", port,
+                    "REGISTRY_PATH", REGISTRY.toString());
+
+            assertThrows(IllegalStateException.class,
+                    () -> GatewayConfig.load(env, logger(), failures()));
+
+            assertEquals(List.of(2), exits, exits::toString);
+            assertEquals(1, lines.size(), lines::toString);
+            assertEquals("GATEWAY_PORT '" + port + "' is not a port number",
+                    failureLine().path("detail").asText());
+        }
+    }
+
+    @Test
+    void aLongQuotedConfigValueIsCutToSixtyFourCharacters() {
+        // A mis-pasted value in a port variable may be a secret. The detail
+        // quotes enough to recognise the mistake and drops the rest.
+        String value = "not-a-port-" + "x".repeat(64) + "SENTINEL_PORT_TAIL_5c1d";
+        Map<String, String> env = env(
+                "LLM_AUTH_MODE", "static",
+                "GATEWAY_PORT", value,
+                "REGISTRY_PATH", REGISTRY.toString());
+
+        assertThrows(IllegalStateException.class,
+                () -> GatewayConfig.load(env, logger(), failures()));
+
+        assertEquals("GATEWAY_PORT '" + value.substring(0, 64) + "…' is not a port number",
+                failureLine().path("detail").asText());
+        assertTrue(lines.stream().noneMatch(l -> l.contains("SENTINEL_PORT_TAIL_5c1d")),
+                () -> "the tail of the value was printed: " + lines);
+    }
+
+    @Test
+    void providerUrlsCarryNoCredentials() {
+        // The listening line prints every provider's endpoint, and a base URL
+        // can carry userinfo or a query — either may hold a credential. The
+        // config exposes scheme, host, port and path, and the line prints that.
+        Map<String, String> env = env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "GLM_BASE_URL", "https://SENTINEL_USER_5c1d:SENTINEL_PASS_5c1d@glm.example.com:8443/api"
+                        + "?key=SENTINEL_QUERY_5c1d",
+                "REGISTRY_PATH", REGISTRY.toString());
+        GatewayConfig config = GatewayConfig.load(env, logger(), failures());
+
+        assertEquals("https://glm.example.com:8443/api", config.providerUrls().get("glm"));
+        // The line the process writes once it is bound, rendered as it is there.
+        logger().info("listening", "port", config.port(), "providers", config.providerUrls());
+        assertTrue(lines.getLast().contains("\"providers\":{\"glm\":\"https://glm.example.com:8443/api\"}"),
+                lines.getLast());
+        assertTrue(lines.stream().noneMatch(l -> l.contains("SENTINEL_")),
+                () -> "a credential from the base URL reached a line: " + lines);
     }
 
     @Test

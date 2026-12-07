@@ -1,6 +1,7 @@
 package llm.control;
 
 import llm.log.Log;
+import llm.log.LogJson;
 import llm.log.StartupFailures;
 
 import java.util.Map;
@@ -12,6 +13,10 @@ import java.util.Map;
  * without its database or token never serves.
  */
 public record AdminConfig(String dbUrl, String dbUser, String dbPassword, String adminToken, int port) {
+
+    /** The ports a socket can bind. */
+    private static final int MIN_PORT = 1;
+    private static final int MAX_PORT = 65535;
 
     public static AdminConfig load(Map<String, String> env, Log log, StartupFailures failures) {
         String adminToken = require(env, "LLM_ADMIN_TOKEN", failures);
@@ -33,10 +38,21 @@ public record AdminConfig(String dbUrl, String dbUser, String dbPassword, String
 
     private static int port(Map<String, String> env, StartupFailures failures) {
         String value = env(env, "LLM_ADMIN_PORT", "8081");
+        if (!isPort(value)) {
+            // The value is quoted in part: a port variable holding something
+            // else may be holding a credential pasted into the wrong place.
+            throw failures.fail("LLM_ADMIN_PORT '" + LogJson.echo(value) + "' is not a port number");
+        }
+        return Integer.parseInt(value);
+    }
+
+    /** A decimal number a socket can bind: 1 through 65535. */
+    private static boolean isPort(String value) {
         try {
-            return Integer.parseInt(value);
+            int port = Integer.parseInt(value);
+            return port >= MIN_PORT && port <= MAX_PORT;
         } catch (NumberFormatException e) {
-            throw failures.fail("LLM_ADMIN_PORT '" + value + "' is not a port number");
+            return false;
         }
     }
 

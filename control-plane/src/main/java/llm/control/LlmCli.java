@@ -76,6 +76,13 @@ public final class LlmCli {
 
     /** Testable seam: everything except the env/exit wiring lives here. */
     public static int run(String baseUrl, String token, String[] args) {
+        if (token != null && !isHeaderValue(token)) {
+            // Checked before any request is built. The JDK's own refusal of
+            // the header quotes the whole value — the token, on the terminal
+            // — so the message here names the variable and nothing else.
+            out("FATAL: LLM_ADMIN_TOKEN is not a valid HTTP header value");
+            return 2;
+        }
         if (args.length == 0) {
             return usage("no command given");
         }
@@ -357,6 +364,17 @@ public final class LlmCli {
         // stdout, not stderr: run()'s contract is that all output lands on the
         // captured stream the tests (and piping operators) read.
         System.out.println(line);
+    }
+
+    /** Printable ASCII only — narrower than what the HTTP client takes, so such a value is always sent as written. */
+    private static boolean isHeaderValue(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 0x20 || c > 0x7E) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Argument problem (unknown command/flag, bad number) — usage error, exit 2. */
