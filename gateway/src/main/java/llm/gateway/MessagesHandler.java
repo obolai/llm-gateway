@@ -2,7 +2,6 @@ package llm.gateway;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
-import llm.contract.KeyPolicy;
 import llm.contract.ModelRegistry;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
@@ -123,6 +122,7 @@ public final class MessagesHandler implements HttpHandler {
             throws IOException {
         RequestContext context = admitted.context();
         RequestFacts facts = admitted.facts();
+        boolean stream = facts.stream();
         // The usage record's clock starts here, as it always has: time to first
         // byte and latency describe the provider, not the key lookup or the
         // client's upload.
@@ -133,7 +133,8 @@ public final class MessagesHandler implements HttpHandler {
         RouteAttempt served = admitted.attempts().getLast();
         int attemptsMade = admitted.attempts().size();
         int status = 502; // intended status if we never learn the provider's
-        Copied answer = Copied.NOTHING;
+        Copied answer = Copied.nothing();
+        UsageSnapshot snapshot = UsageSnapshot.ZERO;
         ProviderUnavailableException unreachable = null;
         try {
             ProviderForwarder.Served outcome = forwarder.forward(exchange, admitted.body(), facts,
@@ -141,40 +142,36 @@ public final class MessagesHandler implements HttpHandler {
             served = outcome.attempt();
             attemptsMade = outcome.attempts();
             status = outcome.result().status();
-            answer = deliver(exchange, outcome, context, facts.stream(), forwardStart);
+            // The provider body is the outermost resource: when the client
+            // vanished before the status line could be written, closing it
+            // here is what returns the provider connection to the pool —
+            // otherwise it is orphaned until GC.
+            try (InputStream in = outcome.result().body()) {
+                answer = deliver(exchange, in, outcome, context, stream, forwardStart);
+            }
+            // The usage is read only once the provider body is closed: a close
+            // that fails leaves zeros metered, but what the copy measured stands.
+            snapshot = answer.usage(stream);
         } catch (ProviderUnavailableException e) {
             status = 502;
             unreachable = e;
             respondQuietly(exchange, 502, AnthropicErrors.apiError("provider unreachable"));
             // snapshot stays ZERO: no bytes ever arrived from the provider.
         } finally {
-            // Exactly-once metering for every request that reached the forward
-            // attempt, even when the response could not be written (client
-            // vanished mid-call, provider unreachable, socket died) — the
-            // client is gone, but the meter must not be.
-            metrics.request(status);
-            emitUsage(context, facts, admitted.policy(), served, answer.snapshot(), status, answer.ttftMs(),
-                    elapsedMs(forwardStart));
+            meter(admitted, served, snapshot, status, answer.ttftMs(), elapsedMs(forwardStart));
         }
-
-        // A cut stream's zeros are expected — its request line already says
-        // why — so only an answer that arrived in full qualifies.
-        if (answer.completed() && status >= 200 && status < 300 && UsageSnapshot.ZERO.equals(answer.snapshot())) {
-            requestLog.warn("usage_unparseable", "provider", served.provider());
-        }
+        warnIfUsageUnreadable(requestLog, served, status, answer, snapshot);
         return ended(context, served, attemptsMade, status, unreachable, answer);
     }
 
     /**
-     * Starts the client's response for the hop that answered and streams the
-     * provider's body into it. The provider body is the outermost resource:
-     * when the client vanished before the status line could be written,
-     * closing it here is what returns the provider connection to the pool —
-     * otherwise it is orphaned until GC. Such a client leaves as a
-     * {@link ClientGone}, past the caller's metering.
+     * Starts the client's response for the hop that answered and copies the
+     * provider's body into it. A client that vanished before the status line
+     * could be written leaves as a {@link ClientGone}, past the caller's
+     * metering; closing the provider body is the caller's.
      */
-    private Copied deliver(HttpExchange exchange, ProviderForwarder.Served outcome, RequestContext context,
-                           boolean stream, long forwardStart) throws IOException {
+    private Copied deliver(HttpExchange exchange, InputStream in, ProviderForwarder.Served outcome,
+                           RequestContext context, boolean stream, long forwardStart) throws IOException {
         ProviderResult result = outcome.result();
         int status = result.status();
         exchange.getResponseHeaders().set("content-type",
@@ -184,22 +181,20 @@ public final class MessagesHandler implements HttpHandler {
                 exchange.getResponseHeaders().put(name, values);
             }
         });
-        try (InputStream in = result.body()) {
-            try {
-                exchange.sendResponseHeaders(status, 0);
-            } catch (IOException e) {
-                // The provider answered, but the client is already gone and
-                // nothing can be written. What is known leaves with the
-                // original failure, past the metering below: nothing has been
-                // copied, so there is no first byte and no byte count yet.
-                throw new ClientGone(RequestOutcome.served(context, outcome.attempt(), outcome.attempts(), status,
-                        "client_disconnected", null, -1, 0), e);
-            }
-            if (stream) {
-                metrics.streamsActive(true);
-            }
-            return copy(in, exchange, stream, forwardStart);
+        try {
+            exchange.sendResponseHeaders(status, 0);
+        } catch (IOException e) {
+            // The provider answered, but the client is already gone and
+            // nothing can be written. What is known leaves with the
+            // original failure, past the caller's metering: nothing has been
+            // copied, so there is no first byte and no byte count yet.
+            throw new ClientGone(RequestOutcome.served(context, outcome.attempt(), outcome.attempts(), status,
+                    "client_disconnected", null, -1, 0), e);
         }
+        if (stream) {
+            metrics.streamsActive(true);
+        }
+        return copy(in, exchange, stream, forwardStart);
     }
 
     /**
@@ -242,21 +237,41 @@ public final class MessagesHandler implements HttpHandler {
                 metrics.streamsActive(false);
             }
         }
-        return new Copied(stream ? sseTee.snapshot() : parseLenient(fullBody.toByteArray()), ttftMs,
-                responseBytes, completed, streamCut);
+        return new Copied(sseTee, fullBody, ttftMs, responseBytes, completed, streamCut);
     }
 
     /**
-     * What copying the provider's answer to the client measured. A time to
-     * first byte that was never measured is -1, which the outcome leaves
-     * absent; {@code completed} says the copy ran to the provider's end,
-     * {@code streamCut} that it died mid-stream instead.
+     * What copying the provider's answer to the client kept and measured: the
+     * tee the usage is read from once the copy is over, the time to first byte
+     * (-1 when never measured), how many bytes were written, whether the copy
+     * ran to the provider's end, and whether it died mid-stream instead.
      */
-    private record Copied(UsageSnapshot snapshot, long ttftMs, long responseBytes, boolean completed,
-                          boolean streamCut) {
+    private record Copied(SseTeeParser sseTee, ByteArrayOutputStream fullBody, long ttftMs, long responseBytes,
+                          boolean completed, boolean streamCut) {
 
         /** Before the first byte is copied — and all that is known when no provider answered. */
-        static final Copied NOTHING = new Copied(UsageSnapshot.ZERO, -1, 0, false, false);
+        static Copied nothing() {
+            return new Copied(new SseTeeParser(), new ByteArrayOutputStream(), -1, 0, false, false);
+        }
+
+        /** The usage the copy kept: the stream's events', or the whole body's. */
+        UsageSnapshot usage(boolean stream) {
+            return stream ? sseTee.snapshot() : parseLenient(fullBody.toByteArray());
+        }
+    }
+
+    /**
+     * A complete 2xx answer whose usage could not be read is metered as zeros
+     * while its request line reads as a clean success, so this WARN is the
+     * only trace of the under-metering. A cut stream's zeros are expected —
+     * its request line already says why — so only an answer that arrived in
+     * full qualifies.
+     */
+    private static void warnIfUsageUnreadable(Log requestLog, RouteAttempt served, int status, Copied answer,
+                                              UsageSnapshot snapshot) {
+        if (answer.completed() && status >= 200 && status < 300 && UsageSnapshot.ZERO.equals(snapshot)) {
+            requestLog.warn("usage_unparseable", "provider", served.provider());
+        }
     }
 
     /**
@@ -281,10 +296,20 @@ public final class MessagesHandler implements HttpHandler {
                 answer.ttftMs(), answer.responseBytes());
     }
 
-    private void emitUsage(RequestContext context, RequestFacts facts, KeyPolicy policy,
-                           RouteAttempt served, UsageSnapshot snapshot, int status, long ttftMs, long latencyMs) {
+    /**
+     * Exactly-once metering for every request that reached the forward
+     * attempt, even when the response could not be written (client
+     * vanished mid-call, provider unreachable, socket died) — the
+     * client is gone, but the meter must not be: one request increment
+     * by status, and one usage event.
+     */
+    private void meter(Admitted admitted, RouteAttempt served, UsageSnapshot snapshot,
+                       int status, long ttftMs, long latencyMs) {
+        metrics.request(status);
+        RequestContext context = admitted.context();
+        RequestFacts facts = admitted.facts();
         UsageEvent event = new UsageEvent(
-                String.valueOf(policy.keyId()), SessionIds.fromUserId(facts.userId()),
+                String.valueOf(admitted.policy().keyId()), SessionIds.fromUserId(facts.userId()),
                 facts.model(), served.modelId(), served.provider(),
                 snapshot.inputTokens(), snapshot.outputTokens(),
                 snapshot.cacheCreationTokens(), snapshot.cacheReadTokens(),
