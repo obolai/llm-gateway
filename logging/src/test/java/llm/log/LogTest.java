@@ -10,6 +10,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.ConcurrentModificationException;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -285,6 +288,108 @@ class LogTest {
         // A map field carries strings of its own; the bound holds inside it.
         logger(LogLevel.INFO).info("listening", "providers", Map.of("glm", "u".repeat(5_000)));
         assertEquals("u".repeat(1_000) + "…", oneLine().path("providers").path("glm").asText());
+    }
+
+    @Test
+    void aNullSinkOrClockFailsAtConstructionNotAtTheFirstCall() {
+        // A logger wired to nothing is a wiring bug: fail when it is built,
+        // never at request time — the same rule as a missing threshold.
+        assertThrows(NullPointerException.class, () -> Log.to("gateway", LogLevel.INFO, null, clock));
+        assertThrows(NullPointerException.class, () -> Log.to("gateway", LogLevel.INFO, lines::add, null));
+    }
+
+    @Test
+    void aNullArgumentArrayLeavesExactlyOneFallbackLineAndRaisesNothing() {
+        // Nothing a caller passes may throw out of the logger — not even a
+        // null where the key/value pairs should be.
+        assertOneFallback(() -> logger(LogLevel.INFO).info("request", (Object[]) null),
+                "key/value arguments must not be null");
+    }
+
+    @Test
+    void aMapRewrittenWhileItIsReadLeavesExactlyOneFallbackLineAndRaisesNothing() {
+        // A map value is read where it is logged. Another thread rewriting it
+        // at that moment fails the read: the line is replaced, the race never
+        // reaches the caller, and only the failure's class is written.
+        Map<String, Object> racing = new HashMap<>() {
+            @Override
+            public Collection<Object> values() {
+                throw new ConcurrentModificationException("rewritten while read");
+            }
+        };
+        assertOneFallback(() -> logger(LogLevel.INFO).info("listening", "providers", racing),
+                "log call raised java.util.ConcurrentModificationException");
+    }
+
+    @Test
+    void aKeyThatCannotBeNamedLeavesExactlyOneFallbackLineAndRaisesNothing() {
+        // A key becomes its name when the line is built. One whose toString()
+        // throws is a malformed call like any other: replaced, never raised.
+        Object hostile = new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalStateException("SENTINEL_KEY_MESSAGE_5c1d");
+            }
+        };
+        assertOneFallback(() -> logger(LogLevel.INFO).info("request", hostile, 1),
+                "log call raised java.lang.IllegalStateException");
+        assertTrue(lines.get(0).contains("log_line_failed"), lines.get(0));
+        assertFalse(lines.get(0).contains("SENTINEL_KEY_MESSAGE_5c1d"),
+                "an unexpected message may quote anything: " + lines.get(0));
+    }
+
+    @Test
+    void aReservedKeyLeavesExactlyOneFallbackLine() {
+        // time, level, service and event say what every line is. A field named
+        // after one of them would forge the identity of the line — its level,
+        // its event — so it is a malformed call, bound or passed in the call.
+        for (String key : List.of("time", "level", "service", "event")) {
+            lines.clear();
+            assertOneFallback(() -> logger(LogLevel.INFO).info("request", key, "forged"),
+                    "key '" + key + "' is one of the fixed keys of every line");
+            lines.clear();
+            assertOneFallback(() -> logger(LogLevel.INFO).with(key, "forged").info("request"),
+                    "key '" + key + "' is one of the fixed keys of every line");
+        }
+    }
+
+    @Test
+    void aMalformedKeyLeavesExactlyOneFallbackLine() {
+        // Keys are camelCase, because readers select fields by name. Anything
+        // outside [a-z][A-Za-z0-9]* — a space, an underscore, a dash, a
+        // leading capital or digit, nothing at all — is a malformed call.
+        for (String key : List.of("Request Id", "request_id", "request-id", "Request", "1request", "")) {
+            lines.clear();
+            assertOneFallback(() -> logger(LogLevel.INFO).info("request", key, 1),
+                    "key '" + key + "' must match [a-z][A-Za-z0-9]*");
+        }
+        lines.clear();
+        assertOneFallback(() -> logger(LogLevel.INFO).with("Bad-Key", 1).info("request"),
+                "key 'Bad-Key' must match [a-z][A-Za-z0-9]*");
+        // A null key is not a name at all, whatever turning it into a string yields.
+        lines.clear();
+        assertOneFallback(() -> logger(LogLevel.INFO).info("request", null, 1), "key must not be null");
+    }
+
+    @Test
+    void aMapOfNumbersAndBooleansIsWrittenAsItCame() throws IOException {
+        // Only text has a length to bound: other values inside a map are
+        // written exactly as given, in the order the caller chose.
+        Map<String, Object> providers = new LinkedHashMap<>();
+        providers.put("glm", 1);
+        providers.put("deepseek", true);
+        logger(LogLevel.INFO).info("listening", "providers", providers);
+        assertEquals("{\"glm\":1,\"deepseek\":true}", oneLine().path("providers").toString());
+    }
+
+    @Test
+    void aCutIsNeverMadeBetweenTheHalvesOfOneCharacter() throws IOException {
+        // The 1,000th and 1,001st characters are the two halves of one
+        // character. A cut between them would write a broken half, so the
+        // cut moves back to the whole character before it.
+        String value = "x".repeat(999) + "\uD83D\uDE00" + "y".repeat(10);
+        logger(LogLevel.INFO).info("request", "path", value);
+        assertEquals("x".repeat(999) + "…", oneLine().path("path").asText());
     }
 
     private JsonNode oneLine() throws IOException {

@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
@@ -19,6 +20,12 @@ public final class Log {
     /** Event ids are stable identifiers that readers join on, never sentences. */
     private static final Pattern EVENT_ID = Pattern.compile("[a-z][a-z0-9_]*");
 
+    /** Field keys are camelCase: readers select a line's values by name. */
+    private static final Pattern FIELD_KEY = Pattern.compile("[a-z][A-Za-z0-9]*");
+
+    /** The four keys every line begins with; a field may never take one of their names. */
+    private static final Set<String> FIXED_KEYS = Set.of("time", "level", "service", "event");
+
     private final String service;
     private final LogLevel threshold;
     private final Consumer<String> sink;
@@ -28,11 +35,11 @@ public final class Log {
     private Log(String service, LogLevel threshold, Consumer<String> sink, Clock clock,
                 Map<String, Object> boundFields) {
         this.service = service;
-        // A logger without a threshold is a wiring bug; better at construction
-        // than at the first request-time call.
+        // A logger without a threshold, a sink or a clock is a wiring bug;
+        // better at construction than at the first request-time call.
         this.threshold = Objects.requireNonNull(threshold, "threshold");
-        this.sink = sink;
-        this.clock = clock;
+        this.sink = Objects.requireNonNull(sink, "sink");
+        this.clock = Objects.requireNonNull(clock, "clock");
         this.boundFields = boundFields;
     }
 
@@ -85,6 +92,11 @@ public final class Log {
         log(LogLevel.ERROR, event, error, keyValues);
     }
 
+    /**
+     * Writes one line — or, for a malformed call, the fixed fallback line in
+     * its place. Nothing a caller passes can throw out of here: logging must
+     * never break a request.
+     */
     public void log(LogLevel level, String event, Throwable error, Object... keyValues) {
         if (level == null) {
             // No argument of a log call may throw out of the logger: a null
@@ -95,19 +107,18 @@ public final class Log {
         if (!threshold.admits(level)) {
             return; // below the threshold: not built, not written
         }
-        if (event == null || !EVENT_ID.matcher(event).matches()) {
-            fallback("event id '" + event + "' must match [a-z][a-z0-9_]*");
-            return;
-        }
-        if (keyValues.length % 2 != 0) {
-            fallback("key/value arguments do not pair up");
-            return;
-        }
         Map<String, Object> fields;
         try {
-            fields = mergedFields(keyValues);
-        } catch (IllegalArgumentException e) {
+            fields = fieldsOf(event, keyValues);
+        } catch (MalformedCall e) {
             fallback(e.getMessage());
+            return;
+        } catch (RuntimeException e) {
+            // Whatever a bad argument dragged in — a map rewritten while it
+            // is read, a key whose toString() throws. Only the class is
+            // reported: an unexpected message may quote anything, and a
+            // line may not.
+            fallback("log call raised " + e.getClass().getName());
             return;
         }
         try {
@@ -120,14 +131,27 @@ public final class Log {
         }
     }
 
-    /** Bound fields first in binding order, then call fields in argument order. */
-    private Map<String, Object> mergedFields(Object[] keyValues) {
+    /**
+     * The fields of the line — bound fields first in binding order, then the
+     * call's in argument order — after every argument has been checked.
+     */
+    private Map<String, Object> fieldsOf(String event, Object[] keyValues) {
+        if (event == null || !EVENT_ID.matcher(event).matches()) {
+            throw new MalformedCall("event id '" + event + "' must match [a-z][a-z0-9_]*");
+        }
+        if (keyValues == null) {
+            throw new MalformedCall("key/value arguments must not be null");
+        }
+        if (keyValues.length % 2 != 0) {
+            throw new MalformedCall("key/value arguments do not pair up");
+        }
         Map<String, Object> fields = new LinkedHashMap<>(boundFields);
         for (Map.Entry<String, Object> bound : boundFields.entrySet()) {
+            requireKey(bound.getKey());
             requireAllowed(bound.getKey(), bound.getValue());
         }
         for (int i = 0; i < keyValues.length; i += 2) {
-            String key = String.valueOf(keyValues[i]);
+            String key = requireKey(keyValues[i]);
             Object value = keyValues[i + 1];
             requireAllowed(key, value);
             if (value != null) {
@@ -135,6 +159,21 @@ public final class Log {
             }
         }
         return fields;
+    }
+
+    /** A field's name: camelCase, and never one of the keys every line begins with. */
+    private static String requireKey(Object key) {
+        if (key == null) {
+            throw new MalformedCall("key must not be null");
+        }
+        String name = String.valueOf(key);
+        if (FIXED_KEYS.contains(name)) {
+            throw new MalformedCall("key '" + name + "' is one of the fixed keys of every line");
+        }
+        if (!FIELD_KEY.matcher(name).matches()) {
+            throw new MalformedCall("key '" + name + "' must match [a-z][A-Za-z0-9]*");
+        }
+        return name;
     }
 
     /** A field value is a scalar, or one level of scalars; anything else cannot be a line. */
@@ -155,9 +194,16 @@ public final class Log {
         throw notAllowed(key);
     }
 
-    private static IllegalArgumentException notAllowed(String key) {
-        return new IllegalArgumentException("value for key '" + key
+    private static MalformedCall notAllowed(String key) {
+        return new MalformedCall("value for key '" + key
                 + "' must be a String, Number, Boolean, or a one-level Map of those");
+    }
+
+    /** A call that broke one of the logger's own rules: its message names the rule and nothing else. */
+    private static final class MalformedCall extends RuntimeException {
+        MalformedCall(String message) {
+            super(message);
+        }
     }
 
     /** Replaces a malformed line: ERROR level, fixed event id, detail naming the rule broken. */

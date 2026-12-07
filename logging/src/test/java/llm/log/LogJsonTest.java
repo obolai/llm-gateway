@@ -12,6 +12,7 @@ import java.util.TreeMap;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -93,10 +94,9 @@ class LogJsonTest {
 
     @Test
     void nonAsciiCharactersAreEscapedSoEveryLineIsAscii() throws IOException {
-        // Whatever collects the lines reads bytes. A raw non-ASCII character
-        // — a Unicode line separator that is not LF included — would then
-        // depend on the reader's charset, so everything outside ASCII is
-        // escaped: the line is pure ASCII and the value still reads back whole.
+        // Whatever collects the lines reads bytes, and a raw non-ASCII character
+        // would depend on the reader's charset. So a line is always pure ASCII:
+        // the value escaped, and still whole when read back.
         String detail = "caf\u00e9 \u2028end";
         Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("detail", detail);
@@ -136,6 +136,14 @@ class LogJsonTest {
         public StackTraceElement[] getStackTrace() {
             throw new UnsupportedOperationException("no trace");
         }
+    }
+
+    @Test
+    void aNullEventIsRefusedNotRendered() {
+        // The fallback line still needs an event to take its time and service
+        // from, so there is nothing to render for a null one: the caller's
+        // bug is refused instead of written as a line.
+        assertThrows(NullPointerException.class, () -> LogJson.serialize(null));
     }
 
     @Test

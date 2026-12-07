@@ -36,7 +36,14 @@ public final class LogJson {
     private LogJson() {
     }
 
-    /** Never throws: a line that cannot be rendered is replaced by the fixed fallback line. */
+    /**
+     * Never throws for an event it is given: a line that cannot be rendered is
+     * replaced by the fixed fallback line. The event itself must not be null —
+     * the fallback line still takes its time and service from it — and a null
+     * one is refused with a NullPointerException.
+     *
+     * @throws NullPointerException if {@code event} is null
+     */
     public static String serialize(LogEvent event) {
         try {
             return MAPPER.writeValueAsString(lineOf(event));
