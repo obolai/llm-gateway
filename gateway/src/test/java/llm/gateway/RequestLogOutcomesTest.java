@@ -542,6 +542,9 @@ class RequestLogOutcomesTest {
         assertEquals("WARN", line.path("level").asText(), line.toString());
         assertEquals(400, line.path("status").asInt());
         assertEquals("invalid_header", line.path("reason").asText());
+        // The key was identified before this refusal, so the line says whose
+        // request it was.
+        assertEquals("9", line.path("keyId").asText(), line.toString());
         assertEquals(0, line.path("attempts").asInt(), line.toString());
         assertTrue(provider.capturedRequests().isEmpty(), "no provider may be dialled");
         assertTrue(events.isEmpty(), "nothing was forwarded, so nothing is metered");

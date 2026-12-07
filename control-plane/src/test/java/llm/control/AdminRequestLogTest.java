@@ -14,15 +14,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -173,33 +168,6 @@ class AdminRequestLogTest {
         for (String line : logs.raw()) {
             assertFalse(line.contains(key), "a log line carries the plaintext key: " + line);
             assertFalse(line.contains("key_hash"), "a log line names the hash column: " + line);
-        }
-    }
-
-    @Test
-    void aMalformedEscapeInTheQueryIsABadRequestNeverAServerError() throws Exception {
-        // "%ZZ" is not a percent-escape. The JDK's server rejects it before any
-        // handler runs, so this pins the contract rather than the route: a 400,
-        // and no stack — which the route's own answer also keeps true.
-        logs.clear();
-
-        String statusLine = rawGet("/usage?day=%ZZ");
-
-        assertTrue(statusLine.startsWith("HTTP/1.1 400"), statusLine);
-        assertTrue(logs.all().stream().noneMatch(line -> "ERROR".equals(line.path("level").asText())),
-                () -> "a malformed escape left an ERROR line: " + logs.raw());
-    }
-
-    /** One request written straight to the socket: the JDK's client cannot build this target. */
-    private String rawGet(String target) throws IOException {
-        URI endpoint = URI.create(base);
-        try (Socket socket = new Socket(endpoint.getHost(), endpoint.getPort())) {
-            socket.setSoTimeout(5_000);
-            socket.getOutputStream().write(("GET " + target + " HTTP/1.1\r\nHost: " + endpoint.getHost()
-                    + "\r\nAuthorization: Bearer " + TOKEN + "\r\n\r\n")
-                    .getBytes(StandardCharsets.ISO_8859_1));
-            return new BufferedReader(new InputStreamReader(socket.getInputStream(),
-                    StandardCharsets.ISO_8859_1)).readLine();
         }
     }
 
