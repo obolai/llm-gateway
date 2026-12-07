@@ -30,7 +30,8 @@ public final class Main {
                     new MessagesHandler(config.authSource(), config.registry(),
                             new Providers(config.providers()), new AnthropicProviderClient(),
                             new Breakers(Clock.systemUTC()), metrics,
-                            event -> System.out.println(UsageJson.serialize(event))),
+                            event -> System.out.println(UsageJson.serialize(event)),
+                            log),
                     metrics);
         } catch (IOException e) {
             throw failures.fail("cannot bind port " + config.port(), e);

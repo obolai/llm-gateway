@@ -8,6 +8,7 @@ import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
 import llm.gateway.testsupport.Fixtures;
+import llm.gateway.testsupport.LogCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -70,7 +71,7 @@ class GatewayStreamingTest {
                 new AnthropicProviderClient(),
                 new Breakers(java.time.Clock.systemUTC()),
                 metrics,
-                events::add), metrics);
+                events::add, LogCapture.silent()), metrics);
     }
 
     private HttpResponse<java.io.InputStream> postStream(String body) throws Exception {

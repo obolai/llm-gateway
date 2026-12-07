@@ -14,27 +14,33 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Minimal northbound exchange; sendResponseHeaders always fails. Lets a test
- * drive the handler directly with no socket and force a write failure at an
- * exact point.
+ * Minimal northbound exchange, so a test can drive the handler with no socket
+ * and force the status line to fail at an exact point. A null failure lets the
+ * status line through. {@link #getResponseCode()} is the last status handed to
+ * {@link #sendResponseHeaders(int, long)}, or -1 when none was.
  */
 public final class StubExchange extends HttpExchange {
 
     private final Headers requestHeaders = new Headers();
     private final Headers responseHeaders = new Headers();
     private final InputStream requestBody;
-    private final IOException sendHeadersFailure;
+    private final String sendHeadersFailure;
+    private int responseCode = -1;
 
-    private StubExchange(InputStream requestBody, IOException sendHeadersFailure) {
+    private StubExchange(InputStream requestBody, String sendHeadersFailure) {
         this.requestBody = requestBody;
         this.sendHeadersFailure = sendHeadersFailure;
     }
 
     /** A POST carrying a JSON body, authorized as the given bearer token. */
     public static StubExchange post(String bearerToken, String jsonBody, String sendHeadersFailure) {
-        StubExchange exchange = new StubExchange(
-                new ByteArrayInputStream(jsonBody.getBytes(StandardCharsets.UTF_8)),
-                new IOException(sendHeadersFailure));
+        return withBody(bearerToken,
+                new ByteArrayInputStream(jsonBody.getBytes(StandardCharsets.UTF_8)), sendHeadersFailure);
+    }
+
+    /** A POST whose body stream the test supplies; a null failure lets the status line through. */
+    public static StubExchange withBody(String bearerToken, InputStream requestBody, String sendHeadersFailure) {
+        StubExchange exchange = new StubExchange(requestBody, sendHeadersFailure);
         exchange.requestHeaders.set("Authorization", "Bearer " + bearerToken);
         exchange.requestHeaders.set("Content-Type", "application/json");
         return exchange;
@@ -57,7 +63,10 @@ public final class StubExchange extends HttpExchange {
 
     @Override
     public void sendResponseHeaders(int status, long responseLength) throws IOException {
-        throw sendHeadersFailure;
+        responseCode = status;
+        if (sendHeadersFailure != null) {
+            throw new IOException(sendHeadersFailure);
+        }
     }
 
     @Override
@@ -91,7 +100,7 @@ public final class StubExchange extends HttpExchange {
 
     @Override
     public int getResponseCode() {
-        return 0;
+        return responseCode;
     }
 
     @Override

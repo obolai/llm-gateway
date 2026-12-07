@@ -25,6 +25,7 @@ import llm.gateway.route.Breakers;
 import llm.gateway.route.RouteAttempt;
 import llm.gateway.route.RoutePlanner;
 import llm.gateway.route.RouteRefusedException;
+import llm.log.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -51,6 +52,10 @@ import java.util.function.Consumer;
  * increment. Rejections before the first provider call (unknown key, unknown
  * model, model allowlist, body limits, no configured provider) return early
  * unmetered: nothing was forwarded, so there is nothing to charge or count.
+ *
+ * <p>However a request ends, it leaves exactly one {@code request} log line.
+ * {@link #handle} writes it; {@link #serve} reports how the request ended, or
+ * throws.
  */
 public final class MessagesHandler implements HttpHandler {
 
@@ -72,10 +77,11 @@ public final class MessagesHandler implements HttpHandler {
     private final Breakers breakers;
     private final Metrics metrics;
     private final Consumer<UsageEvent> usageSink;
+    private final Log log;
 
     public MessagesHandler(KeyPolicySource authSource, ModelRegistry registry, Providers providers,
                            ProviderClient client, Breakers breakers, Metrics metrics,
-                           Consumer<UsageEvent> usageSink) {
+                           Consumer<UsageEvent> usageSink, Log log) {
         this.authSource = authSource;
         this.registry = registry;
         this.planner = new RoutePlanner(registry, providers, breakers);
@@ -83,43 +89,77 @@ public final class MessagesHandler implements HttpHandler {
         this.breakers = breakers;
         this.metrics = metrics;
         this.usageSink = usageSink;
+        this.log = log;
     }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
+        long start = System.nanoTime();
+        RequestContext context = RequestContext.start();
+        Log requestLog = log.with("requestId", context.requestId());
+        String method = exchange.getRequestMethod();
+        String path = exchange.getRequestURI().getPath();
+        RequestOutcome outcome;
+        try {
+            outcome = serve(exchange, context, requestLog, start);
+        } catch (ClientGone e) {
+            RequestLine.write(requestLog, method, path, e.outcome(), elapsedMs(start));
+            throw e.cause();
+        } catch (IOException e) {
+            // The client left before an answer could be written. Nothing can be
+            // added to the response; the request still leaves its line.
+            RequestLine.write(requestLog, method, path, disconnected(exchange, context, e), elapsedMs(start));
+            throw e;
+        } catch (RuntimeException e) {
+            RequestLine.write(requestLog, method, path, crashed(exchange, context, e), elapsedMs(start));
+            throw e;
+        }
+        RequestLine.write(requestLog, method, path, outcome, elapsedMs(start));
+    }
+
+    /**
+     * The request path itself, reporting how the request ended. It learns about
+     * the request as it goes and carries what it learned into the outcome;
+     * {@code requestLog} is the logger every line about this request is
+     * written through.
+     */
+    private RequestOutcome serve(HttpExchange exchange, RequestContext context, Log requestLog, long start)
+            throws IOException {
         KeyPolicy policy = authSource.lookup(bearerToken(exchange)).orElse(null);
         if (policy == null) {
-            respond(exchange, 401, AnthropicErrors.unauthorized());
-            return;
+            return RequestOutcome.rejected(exchange, 401, AnthropicErrors.unauthorized(), "unknown_key", context);
         }
+        context = context.identified(policy);
         RequestBodyTee.TeeResult tee;
         try {
             tee = RequestBodyTee.read(exchange.getRequestBody());
         } catch (IOException e) {
-            respond(exchange, 400, AnthropicErrors.badRequest("unreadable request body"));
-            return;
+            return RequestOutcome.rejected(exchange, 400, AnthropicErrors.badRequest("unreadable request body"),
+                    "unreadable_body", context);
         }
         if (tee.truncated()) {
-            respond(exchange, 413, AnthropicErrors.requestTooLarge());
-            return;
+            // An oversized body is dropped whole, so there is no byte count to report.
+            return RequestOutcome.rejected(exchange, 413, AnthropicErrors.requestTooLarge(),
+                    "body_too_large", context);
         }
+        context = context.withBytes(tee.body().length);
         RequestFacts facts;
         try {
             facts = RequestFactsParser.parse(tee.body()).orElse(null);
         } catch (DuplicateModelFieldException e) {
-            respond(exchange, 400, AnthropicErrors.badRequest(
-                    "request body must carry exactly one model field"));
-            return;
+            return RequestOutcome.rejected(exchange, 400, AnthropicErrors.badRequest(
+                    "request body must carry exactly one model field"), "duplicate_model_field", context);
         }
         if (facts == null) {
-            respond(exchange, 400, AnthropicErrors.badRequest("body must be a JSON object with a model field"));
-            return;
+            return RequestOutcome.rejected(exchange, 400,
+                    AnthropicErrors.badRequest("body must be a JSON object with a model field"),
+                    "model_field_missing", context);
         }
+        context = context.withModel(facts.model(), facts.stream());
         ModelEntry entry = planner.resolve(facts.model());
         if (entry == null) {
-            respond(exchange, 404, AnthropicErrors.badRequest(
-                    "model " + facts.model() + " is not available on this gateway"));
-            return;
+            return RequestOutcome.rejected(exchange, 404, AnthropicErrors.badRequest(
+                    "model " + facts.model() + " is not available on this gateway"), "unknown_model", context);
         }
         // An alias is authorized by what it serves: when its model id names
         // another registry entry, that entry's id is what the allowlist must
@@ -129,9 +169,8 @@ public final class MessagesHandler implements HttpHandler {
                 .orElse(entry.id());
         if (!policy.modelAllowlist().contains("*")
                 && !policy.modelAllowlist().contains(authorizedModel)) {
-            respond(exchange, 403, AnthropicErrors.permissionDenied(
-                    "model " + authorizedModel + " is not allowed for this key"));
-            return;
+            return RequestOutcome.rejected(exchange, 403, AnthropicErrors.permissionDenied(
+                    "model " + authorizedModel + " is not allowed for this key"), "model_not_allowed", context);
         }
         List<RouteAttempt> attempts;
         try {
@@ -140,20 +179,26 @@ public final class MessagesHandler implements HttpHandler {
             // The refusal reason names the missing provider — operator
             // knowledge for the server log, never the client's body.
             System.err.println("route refused: " + e.getMessage());
-            respond(exchange, 502, AnthropicErrors.apiError(
-                    "no provider is available to serve this model"));
-            return;
+            return RequestOutcome.rejected(exchange, 502, AnthropicErrors.apiError(
+                    "no provider is available to serve this model"), "route_refused", context, e);
         }
 
-        long start = System.nanoTime();
         long ttftMs = -1;
         int status = 502; // intended status if we never learn the provider's
         UsageSnapshot snapshot = UsageSnapshot.ZERO;
-        // If the last hop dies at connection level, the meter still names it.
+        // If the last hop dies at connection level, the meter still names it —
+        // and the loop gives up only on its last hop, so by then every planned
+        // hop was dialled.
         RouteAttempt served = attempts.getLast();
+        int attemptsMade = attempts.size();
+        ProviderUnavailableException unreachable = null;
+        boolean streamCut = false;
+        boolean completed = false;
+        long responseBytes = 0;
         try {
             Served outcome = forwardWithFailover(exchange, tee.body(), facts, attempts);
             served = outcome.attempt();
+            attemptsMade = outcome.attempts();
             ProviderResult result = outcome.result();
             status = result.status();
 
@@ -172,7 +217,15 @@ public final class MessagesHandler implements HttpHandler {
             // here is what returns the provider connection to the pool —
             // otherwise it is orphaned until GC.
             try (InputStream in = result.body()) {
-                exchange.sendResponseHeaders(status, 0);
+                try {
+                    exchange.sendResponseHeaders(status, 0);
+                } catch (IOException e) {
+                    // The provider answered, but the client is already gone and
+                    // nothing can be written. What is known leaves with the
+                    // original failure, past the metering below.
+                    throw new ClientGone(servedOutcome(context, served, attemptsMade, status,
+                            "client_disconnected", null, ttftMs, responseBytes), e);
+                }
                 if (stream) {
                     metrics.streamsActive(true);
                 }
@@ -190,12 +243,15 @@ public final class MessagesHandler implements HttpHandler {
                         } else {
                             fullBody.write(chunk, 0, n);
                         }
+                        responseBytes += n;
                     }
+                    completed = true;
                 } catch (IOException e) {
                     // Either side dropped mid-stream, after the status line was
                     // already sent — nothing can be added to the response. Fall
                     // through and meter whatever the tee captured so the request
                     // still ends with exactly one usage event.
+                    streamCut = true;
                 } finally {
                     if (stream) {
                         metrics.streamsActive(false);
@@ -205,6 +261,7 @@ public final class MessagesHandler implements HttpHandler {
             snapshot = stream ? sseTee.snapshot() : parseLenient(fullBody.toByteArray());
         } catch (ProviderUnavailableException e) {
             status = 502;
+            unreachable = e;
             respondQuietly(exchange, 502, AnthropicErrors.apiError("provider unreachable"));
             // snapshot stays ZERO: no bytes ever arrived from the provider.
         } finally {
@@ -213,12 +270,28 @@ public final class MessagesHandler implements HttpHandler {
             // vanished mid-call, provider unreachable, socket died) — the
             // client is gone, but the meter must not be.
             metrics.request(status);
-            emitUsage(facts, policy, served, snapshot, status, ttftMs, elapsedMs(start));
+            emitUsage(context, facts, policy, served, snapshot, status, ttftMs, elapsedMs(start));
         }
+
+        // Why the request ended as it did. A cut stream outranks the status
+        // line that was already sent, an unreachable provider outranks the 502
+        // standing in for its answer, and any other non-2xx is the provider's
+        // own answer, passed through as it came.
+        String reason = null;
+        String detail = null;
+        if (streamCut) {
+            reason = "stream_aborted";
+        } else if (unreachable != null) {
+            reason = "provider_unreachable";
+            detail = unreachable.getMessage();
+        } else if (status >= 400) {
+            reason = "upstream_status";
+        }
+        return servedOutcome(context, served, attemptsMade, status, reason, detail, ttftMs, responseBytes);
     }
 
-    /** Which hop answered, with its response. */
-    private record Served(RouteAttempt attempt, ProviderResult result) {
+    /** Which hop answered, with its response, and how many provider calls it took. */
+    private record Served(RouteAttempt attempt, ProviderResult result, int attempts) {
     }
 
     /**
@@ -261,7 +334,7 @@ public final class MessagesHandler implements HttpHandler {
             } else {
                 breakers.forProvider(attempt.provider()).recordSuccess();
             }
-            return new Served(attempt, result);
+            return new Served(attempt, result, i + 1);
         }
         throw new IllegalStateException("planner produced no usable attempt");
     }
@@ -273,14 +346,14 @@ public final class MessagesHandler implements HttpHandler {
         return header != null && header.startsWith("Bearer ") ? header.substring(7) : "";
     }
 
-    private void emitUsage(RequestFacts facts, KeyPolicy policy, RouteAttempt served, UsageSnapshot snapshot,
-                           int status, long ttftMs, long latencyMs) {
+    private void emitUsage(RequestContext context, RequestFacts facts, KeyPolicy policy, RouteAttempt served,
+                           UsageSnapshot snapshot, int status, long ttftMs, long latencyMs) {
         UsageEvent event = new UsageEvent(
                 String.valueOf(policy.keyId()), SessionIds.fromUserId(facts.userId()),
                 facts.model(), served.modelId(), served.provider(),
                 snapshot.inputTokens(), snapshot.outputTokens(),
                 snapshot.cacheCreationTokens(), snapshot.cacheReadTokens(),
-                ttftMs, latencyMs, status, served.routeReason(), Instant.now());
+                ttftMs, latencyMs, status, served.routeReason(), Instant.now(), context.requestId());
         usageSink.accept(event);
         metrics.usageEvent();
     }
@@ -300,20 +373,44 @@ public final class MessagesHandler implements HttpHandler {
         return (System.nanoTime() - startNanos) / 1_000_000;
     }
 
-    private void respond(HttpExchange exchange, int status, byte[] body) throws IOException {
-        exchange.getResponseHeaders().set("content-type", "application/json");
-        exchange.sendResponseHeaders(status, body.length);
-        try (OutputStream out = exchange.getResponseBody()) {
-            out.write(body);
-        }
+    /**
+     * The outcome of a request that reached a provider hop. A time to first
+     * byte that was never measured stays absent rather than reporting -1.
+     */
+    private static RequestOutcome servedOutcome(RequestContext context, RouteAttempt served, int attempts,
+                                                Integer status, String reason, String detail,
+                                                long ttftMs, long responseBytes) {
+        return new RequestOutcome(context, status, reason, detail, null,
+                served.provider(), served.modelId(), served.routeReason(), attempts,
+                ttftMs < 0 ? null : ttftMs, responseBytes);
     }
 
-    private void respondQuietly(HttpExchange exchange, int status, byte[] body) {
+    /**
+     * The client left before an answer could be written. The status is the one
+     * already sent, when one was; nothing else about the request was measured.
+     */
+    private static RequestOutcome disconnected(HttpExchange exchange, RequestContext context, IOException e) {
+        int sent = exchange.getResponseCode();
+        return new RequestOutcome(context, sent > 0 ? sent : null, "client_disconnected", e.toString(),
+                null, null, null, null, 0, null, null);
+    }
+
+    /**
+     * An exception escaped the request path. Reported with its stack, under
+     * the status line already sent or a 500 when none was.
+     */
+    private static RequestOutcome crashed(HttpExchange exchange, RequestContext context, RuntimeException e) {
+        int sent = exchange.getResponseCode();
+        return new RequestOutcome(context, sent > 0 ? sent : 500, "internal_error", null, e,
+                null, null, null, 0, null, null);
+    }
+
+    private static void respondQuietly(HttpExchange exchange, int status, byte[] body) {
         try {
-            respond(exchange, status, body);
+            RequestOutcome.respond(exchange, status, body);
         } catch (IOException e) {
-            // The client is already gone; the request is still metered by
-            // handle()'s finally, so this write failure needs no propagation.
+            // The client is already gone; the request is still metered by the
+            // forward's finally block, so this write failure needs no propagation.
         }
     }
 }

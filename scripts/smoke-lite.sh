@@ -112,6 +112,34 @@ nonstream "$GLM_MODEL"
 stream "$GLM_MODEL"
 await_streams_drained
 
+# Every gateway pod's recent logs; a terminating pod from a rollout simply
+# contributes nothing, because its read fails and the failure is swallowed.
+gateway_logs() {
+  kubectl -n llm get pods -l app=gateway -o name \
+    | while read -r POD; do kubectl -n llm logs "${POD#pod/}" --since=5m 2>/dev/null; done
+}
+
+# Filtered by the ephemeral key's id: only this run's requests carry it, so
+# live traffic sharing the cluster can neither satisfy nor break the check.
+REQUEST_LINE=""
+for _ in $(seq 1 10); do
+  REQUEST_LINE=$(gateway_logs | grep '"event":"request"' | grep "\"keyId\":\"$KEY_ID\"" | grep '"status":200' | tail -1 || true)
+  if [ -n "$REQUEST_LINE" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ -z "$REQUEST_LINE" ]; then
+  echo "expected a request line with status 200 for key id $KEY_ID in gateway logs"
+  exit 1
+fi
+RID=$(printf '%s' "$REQUEST_LINE" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["requestId"])')
+if ! gateway_logs | grep "$RID" | grep -q '"routeReason"'; then
+  echo "request $RID has a request line but no usage event carrying its id"
+  exit 1
+fi
+echo "request $RID: log line and usage event joined"
+
 if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   echo "== deepseek pass (non-stream + stream)"
   nonstream "$DEEPSEEK_MODEL"

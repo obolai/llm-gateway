@@ -1,0 +1,43 @@
+package llm.gateway;
+
+import com.sun.net.httpserver.HttpExchange;
+
+import java.io.IOException;
+import java.io.OutputStream;
+
+/**
+ * How one request ended — the only input, with method and path, to its line.
+ * A component that was never learned is null, and a null value is left off the
+ * line rather than printed as null.
+ */
+record RequestOutcome(RequestContext context, Integer status, String reason, String detail, Throwable error,
+                      String provider, String providerModel, String routeReason, int attempts,
+                      Long ttftMs, Long responseBytes) {
+
+    /** Answers the client, then reports the rejection. */
+    static RequestOutcome rejected(HttpExchange exchange, int status, byte[] body, String reason,
+                                   RequestContext context) throws IOException {
+        return rejected(exchange, status, body, reason, context, null);
+    }
+
+    /**
+     * Answers the client, then reports the rejection. A failure that caused it
+     * reaches the line as its message alone: a route refusal is an expected
+     * answer and names its provider without a stack trace.
+     */
+    static RequestOutcome rejected(HttpExchange exchange, int status, byte[] body, String reason,
+                                   RequestContext context, Throwable error) throws IOException {
+        respond(exchange, status, body);
+        return new RequestOutcome(context, status, reason, error == null ? null : error.getMessage(),
+                null, null, null, null, 0, null, (long) body.length);
+    }
+
+    /** Writes one Anthropic-shaped JSON answer: status line, content type, body. */
+    static void respond(HttpExchange exchange, int status, byte[] body) throws IOException {
+        exchange.getResponseHeaders().set("content-type", "application/json");
+        exchange.sendResponseHeaders(status, body.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(body);
+        }
+    }
+}

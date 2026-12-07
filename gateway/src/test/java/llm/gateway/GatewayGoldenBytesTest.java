@@ -6,6 +6,7 @@ import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeProvider;
 import llm.gateway.testsupport.Fixtures;
+import llm.gateway.testsupport.LogCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -54,7 +55,7 @@ class GatewayGoldenBytesTest {
         gateway = new HttpGatewayServer(0,
                 new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), Fixtures.registry(),
                         Fixtures.providers(config), new AnthropicProviderClient(),
-                        new Breakers(Clock.systemUTC()), metrics, event -> { }),
+                        new Breakers(Clock.systemUTC()), metrics, event -> { }, LogCapture.silent()),
                 metrics);
     }
 
@@ -65,7 +66,7 @@ class GatewayGoldenBytesTest {
         gateway = new HttpGatewayServer(0,
                 new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), Fixtures.registry(),
                         Fixtures.providers(), new AnthropicProviderClient(),
-                        new Breakers(Clock.systemUTC()), metrics, event -> { }),
+                        new Breakers(Clock.systemUTC()), metrics, event -> { }, LogCapture.silent()),
                 metrics);
     }
 

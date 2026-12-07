@@ -74,6 +74,7 @@ public final class LogCapture {
         return List.copyOf(lines);
     }
 
+    /** Forgets every captured line, so a later request can be asserted on its own. */
     public void clear() {
         lines.clear();
     }

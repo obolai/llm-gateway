@@ -8,6 +8,7 @@ import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.proxy.ProviderResult;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.LogCapture;
 import llm.gateway.testsupport.StubExchange;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -131,7 +132,8 @@ class MessagesHandlerMeteringTest {
                 client,
                 new llm.gateway.route.Breakers(java.time.Clock.systemUTC()),
                 metrics,
-                events::add);
+                events::add,
+                LogCapture.silent());
     }
 
     /**
