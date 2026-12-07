@@ -137,12 +137,15 @@ class AdminRequestLogTest {
     void probesAreNeverLogged() throws Exception {
         // A liveness probe is a scrape, not work: answered without a line, or a
         // probe every few seconds would flood the log. A real request follows
-        // as the barrier; every line in the capture must be that request's.
+        // as the barrier, and nothing is cleared in between: every line the
+        // capture holds once the barrier's line has arrived must be that
+        // request's, so a probe's line is counted, never erased.
+        logs.clear();
         assertEquals(200, call("GET", "/healthz", null, false).statusCode());
 
-        Answer barrier = answer("GET", "/teams", null, false);
-        assertEquals(401, barrier.response().statusCode());
-        assertRequestLine(barrier.line(), "GET", "/teams", 401);
+        assertEquals(401, call("GET", "/teams", null, false).statusCode());
+        JsonNode line = logs.await("request");
+        assertRequestLine(line, "GET", "/teams", 401);
         assertEquals(1, logs.raw().size(), "the probe left a line: " + logs.raw());
     }
 
