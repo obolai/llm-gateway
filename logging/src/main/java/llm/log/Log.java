@@ -3,6 +3,7 @@ package llm.log;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
@@ -27,7 +28,9 @@ public final class Log {
     private Log(String service, LogLevel threshold, Consumer<String> sink, Clock clock,
                 Map<String, Object> boundFields) {
         this.service = service;
-        this.threshold = threshold;
+        // A logger without a threshold is a wiring bug; better at construction
+        // than at the first request-time call.
+        this.threshold = Objects.requireNonNull(threshold, "threshold");
         this.sink = sink;
         this.clock = clock;
         this.boundFields = boundFields;
@@ -83,6 +86,12 @@ public final class Log {
     }
 
     public void log(LogLevel level, String event, Throwable error, Object... keyValues) {
+        if (level == null) {
+            // No argument of a log call may throw out of the logger: a null
+            // level is a malformed call like any other.
+            fallback("level must not be null");
+            return;
+        }
         if (!threshold.admits(level)) {
             return; // below the threshold: not built, not written
         }

@@ -97,6 +97,20 @@ class LogTest {
     }
 
     @Test
+    void aBoundFieldPrecedesTheCallFieldsByteForByte() {
+        // One link of the key-order chain pinned exactly: a with()-bound field
+        // lands after the identity keys and before every call field, so a
+        // swapped merge order cannot pass.
+        Log logger = logger(LogLevel.INFO).with("keyId", "9");
+        logger.warn("route_refused", "detail", "provider not configured: deepseek");
+        assertEquals(1, lines.size(), lines::toString);
+        assertEquals("{\"time\":\"2026-12-06T10:15:30.123Z\",\"level\":\"WARN\","
+                + "\"service\":\"gateway\",\"event\":\"route_refused\","
+                + "\"keyId\":\"9\",\"detail\":\"provider not configured: deepseek\"}",
+                lines.get(0));
+    }
+
+    @Test
     void withThresholdKeepsTheSinkAndTheBoundFields() {
         // Retuning verbosity keeps everything else about the logger.
         Log info = logger(LogLevel.INFO).with("keyId", "9");
@@ -204,6 +218,22 @@ class LogTest {
         // Constructing writes nothing; it only wires the sink and the clock.
         Log logger = Log.toStderr("gateway", LogLevel.INFO);
         assertFalse(logger.isDebugEnabled());
+    }
+
+    @Test
+    void aNullLevelLeavesExactlyOneFallbackLineAndRaisesNothing() {
+        // No argument of a log call may throw out of the logger; a null level
+        // is a malformed call like any other and takes the fallback path.
+        assertOneFallback(() -> logger(LogLevel.INFO).log(null, "request", null, "status", 200),
+                "level must not be null");
+    }
+
+    @Test
+    void aNullThresholdFailsAtConstructionNotAtTheFirstCall() {
+        // A logger without a threshold is a wiring bug: fail when it is built,
+        // never at request time.
+        assertThrows(NullPointerException.class,
+                () -> Log.to("gateway", null, lines::add, clock));
     }
 
     private void assertOneFallback(Runnable call, String detailNeedle) {
