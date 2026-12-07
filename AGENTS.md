@@ -32,6 +32,8 @@ artifacts are grandfathered.
 5. The two services never call each other on the request path — the contract
    is the Postgres schema + Redis keys (D2).
 
+`logging/` = the leveled JSON-lines logger both services depend on (`llm.log`): records, a Jackson codec, one stderr sink. No other I/O, no dependencies beyond Jackson.
+
 ## Code style
 6. Immutability-first: new objects over mutation; records for data.
 7. Files 200–400 lines typical, 800 hard max; functions <50 lines.
@@ -53,6 +55,16 @@ artifacts are grandfathered.
 
 ## Hygiene
 14. Commits: `type: description` (feat/fix/refactor/docs/test/chore/perf/ci).
+
+## Logging
+15. Service logs go through `logging/` (`llm.log`): one JSON object per line
+    on stderr. No raw `System.out` / `System.err` / `printStackTrace` in
+    service code outside the two sanctioned stdout writers — the usage-event
+    sink in gateway `Main` and the `llm` CLI's output. `NoRawPrintTest` fails
+    `./gradlew check` on anything else.
+16. Log metadata only (spec `2026-12-06-logging` L7): ids, measurements,
+    config names. Never keys, headers, request or response bytes, or client
+    metadata. Every startup failure is one ERROR line, then exit code 2.
 
 ## Commands
 - `make up` / `make down` — kind cluster + Postgres + Redis
