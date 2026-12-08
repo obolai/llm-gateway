@@ -80,9 +80,9 @@ ready = [p for p in json.load(sys.stdin)["items"]
          and any(c.get("type") == "Ready" and c.get("status") == "True"
                  for c in p["status"].get("conditions", []))]
 print(ready[0]["metadata"]["name"])')
-LOADED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep "registry loaded:" || true)
+LOADED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep '"event":"registry_loaded"' || true)
 if [ -z "$LOADED" ]; then
-  echo "no 'registry loaded' line in $FIRST_POD logs"
+  echo "no registry_loaded line in $FIRST_POD logs"
   exit 1
 fi
 echo "$LOADED"
@@ -103,6 +103,21 @@ KEY=$(printf '%s' "$CREATED" | python3 -c 'import json,sys; print(json.load(sys.
 KEY_ID=$(printf '%s' "$CREATED" | python3 -c 'import json,sys; print(json.load(sys.stdin)["keyId"])')
 echo "key id: $KEY_ID (team $TEAM)"
 
+# The admin request line is the control-plane logger's live evidence.
+ADMIN_LINE=""
+for _ in $(seq 1 5); do
+  ADMIN_LINE=$(kubectl -n llm logs deployment/control-plane --since=2m 2>/dev/null | grep '"event":"request"' | grep '"path":"/keys"' | grep '"status":201' | tail -1 || true)
+  if [ -n "$ADMIN_LINE" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ -z "$ADMIN_LINE" ]; then
+  echo "expected a request line for POST /keys (201) in control-plane logs"
+  exit 1
+fi
+echo "admin request logged: $(printf '%s' "$ADMIN_LINE" | cut -c1-120)"
+
 echo "== gateway healthz + metrics"
 curl -fsS "$BASE/healthz" && echo
 curl -fsS "$BASE/metrics" | grep -q "^# TYPE gateway_requests_total counter$"
@@ -111,6 +126,36 @@ echo "== glm pass (non-stream + stream)"
 nonstream "$GLM_MODEL"
 stream "$GLM_MODEL"
 await_streams_drained
+
+# Every gateway pod's recent logs; a terminating pod from a rollout simply
+# contributes nothing, because its read fails and the failure is swallowed.
+gateway_logs() {
+  kubectl -n llm get pods -l app=gateway -o name \
+    | while read -r POD; do kubectl -n llm logs "${POD#pod/}" --since=5m 2>/dev/null; done
+}
+
+# Filtered by the ephemeral key's id: only this run's requests carry it, so
+# live traffic sharing the cluster can neither satisfy nor break the check.
+REQUEST_LINE=""
+for _ in $(seq 1 10); do
+  REQUEST_LINE=$(gateway_logs | grep '"event":"request"' | grep "\"keyId\":\"$KEY_ID\"" | grep '"status":200' | tail -1 || true)
+  if [ -n "$REQUEST_LINE" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ -z "$REQUEST_LINE" ]; then
+  echo "expected a request line with status 200 for key id $KEY_ID in gateway logs"
+  exit 1
+fi
+RID=$(printf '%s' "$REQUEST_LINE" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["requestId"])')
+# A pod that vanished since the listing fails its own log read; its failure
+# must not fail the join, which only needs the usage line that was found.
+if ! { gateway_logs || true; } | grep "$RID" | grep -q '"inputTokens"'; then
+  echo "request $RID has a request line but no usage event carrying its id"
+  exit 1
+fi
+echo "request $RID: log line and usage event joined"
 
 if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   echo "== deepseek pass (non-stream + stream)"
@@ -121,9 +166,9 @@ else
   echo "skip: deepseek key absent"
   # Fail-closed must be visible, not just tolerated: the startup line is the
   # operator-facing evidence that the provider is excluded from routing.
-  NOT_CONFIGURED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep "PROVIDER NOT CONFIGURED" || true)
+  NOT_CONFIGURED=$(kubectl -n llm logs "$FIRST_POD" 2>/dev/null | grep '"event":"provider_not_configured","provider":"deepseek"' || true)
   if [ -z "$NOT_CONFIGURED" ]; then
-    echo "expected 'PROVIDER NOT CONFIGURED, NOT ROUTING TO IT: deepseek' in $FIRST_POD logs"
+    echo "expected a provider_not_configured line naming deepseek in $FIRST_POD logs"
     exit 1
   fi
   echo "$NOT_CONFIGURED"
@@ -150,8 +195,10 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   echo "failover response: $SERVED"
   kubectl -n llm get pods -l app=gateway -o name \
     | while read -r POD; do kubectl -n llm logs "${POD#pod/}" --since=2m 2>/dev/null; done \
-    | grep '"routeReason":"failover"' | tail -1 \
+    | grep '"routeReason":"failover"' | grep '"inputTokens"' | tail -1 \
     | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("failover metered:", e["provider"], e["providerModel"], e["routeReason"])'
+  gateway_logs | grep '"event":"attempt_failed"' | grep '"provider":"glm"' | tail -1 \
+    | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("glm attempt failed:", e.get("upstreamStatus") or e.get("error"))'
 
   restore_glm_url
   trap - EXIT

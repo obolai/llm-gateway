@@ -8,6 +8,7 @@ import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
 import llm.gateway.testsupport.Fixtures;
+import llm.gateway.testsupport.LogCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -43,7 +44,7 @@ class GatewayAuthTest {
                 Fixtures.providers(new ProviderConfig("glm",
                         fake.baseUri().resolve("/v1/messages"), "provider-key")),
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
-                metrics, event -> { }), metrics);
+                metrics, event -> { }, LogCapture.silent()), metrics);
     }
 
     private HttpResponse<String> post(String token, String model) throws Exception {

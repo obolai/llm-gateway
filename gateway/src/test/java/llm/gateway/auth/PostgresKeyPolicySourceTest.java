@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,6 +17,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PostgresKeyPolicySourceTest {
@@ -112,11 +115,17 @@ class PostgresKeyPolicySourceTest {
     }
 
     @Test
-    void unreachableDbFailsClosedWithoutCachingTheFailure() {
+    void unreachableDbIsReportedAndNeverCached() {
+        // A store that cannot be asked must not answer "no such key": the lookup
+        // throws, and fail-closed is now the handler's 401 (RequestLogTraceTest,
+        // over a source that throws). Nothing is cached: recovery shows next lookup.
         PostgresKeyPolicySource source = new PostgresKeyPolicySource(
                 "jdbc:postgresql://127.0.0.1:1/none", "x", "x");
-        assertFalse(source.lookup(TOKEN).isPresent());
-        assertEquals(0, source.cacheSize(), "exception-empty must not be cached");
+
+        PolicyLookupException failure = assertThrows(PolicyLookupException.class, () -> source.lookup(TOKEN));
+
+        assertInstanceOf(SQLException.class, failure.getCause());
+        assertEquals(0, source.cacheSize(), "a reported failure must not be cached");
     }
 
     @Test

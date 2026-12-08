@@ -22,6 +22,8 @@ tasks.named("installDist") { dependsOn(cliStartScripts) }
 
 dependencies {
     implementation(project(":common"))
+    // The leveled JSON-lines logger every service log line goes through.
+    implementation(project(":logging"))
     implementation("org.postgresql:postgresql:42.7.7")
     testImplementation("org.testcontainers:testcontainers:1.21.4")
     testImplementation("org.testcontainers:postgresql:1.21.4")

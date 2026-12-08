@@ -8,6 +8,7 @@ import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
 import llm.gateway.testsupport.Fixtures;
+import llm.gateway.testsupport.LogCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -68,7 +69,7 @@ class GatewayRoutingTest {
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, Fixtures.registry(),
                 Fixtures.providers(configs.toArray(new ProviderConfig[0])),
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
-                metrics, events::add), metrics);
+                metrics, events::add, LogCapture.silent()), metrics);
     }
 
     private HttpResponse<String> post(String model) throws Exception {

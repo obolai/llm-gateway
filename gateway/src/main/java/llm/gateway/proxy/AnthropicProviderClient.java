@@ -35,6 +35,11 @@ public final class AnthropicProviderClient implements ProviderClient {
                 Thread.currentThread().interrupt();
             }
             throw new ProviderUnavailableException("provider unreachable: " + e.getMessage(), e);
+        } catch (IllegalArgumentException e) {
+            // A header the JDK refuses is rejected before anything is sent.
+            // Its exception quotes the whole header value — the provider key —
+            // so neither the exception nor a cause may leave this method.
+            throw new ProviderUnavailableException("provider request rejected before it was sent", null);
         }
     }
 }

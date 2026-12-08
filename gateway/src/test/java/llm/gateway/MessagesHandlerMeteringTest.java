@@ -1,9 +1,5 @@
 package llm.gateway;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpPrincipal;
 import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
 import llm.gateway.proxy.AnthropicProviderClient;
@@ -12,17 +8,15 @@ import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.proxy.ProviderResult;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.LogCapture;
+import llm.gateway.testsupport.StubExchange;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -67,7 +61,7 @@ class MessagesHandlerMeteringTest {
                 handler(provider.baseUri().resolve("/v1/messages"), client, metrics, events);
 
         IOException broken = assertThrows(IOException.class, () -> handler.handle(
-                StubExchange.post("{\"model\":\"glm-4.6\",\"messages\":[]}", "client vanished")));
+                StubExchange.post(STATIC_KEY, "{\"model\":\"glm-4.6\",\"messages\":[]}", "client vanished")));
         assertEquals("client vanished", broken.getMessage());
         assertEquals(1, client.streamCloses(),
                 "provider body must be closed even when the client vanished before headers");
@@ -92,7 +86,7 @@ class MessagesHandlerMeteringTest {
         List<UsageEvent> events = new ArrayList<>();
         MessagesHandler handler = handler(endpoint, metrics, events);
 
-        handler.handle(StubExchange.post("{\"model\":\"glm-4.6\",\"messages\":[]}", "client vanished"));
+        handler.handle(StubExchange.post(STATIC_KEY, "{\"model\":\"glm-4.6\",\"messages\":[]}", "client vanished"));
 
         assertEquals(1, events.size());
         UsageEvent event = events.get(0);
@@ -113,7 +107,7 @@ class MessagesHandlerMeteringTest {
         MessagesHandler handler = handler(
                 provider.baseUri().resolve("/v1/messages"), new Metrics(), events);
 
-        assertThrows(IOException.class, () -> handler.handle(StubExchange.post(
+        assertThrows(IOException.class, () -> handler.handle(StubExchange.post(STATIC_KEY,
                 "{\"model\":\"glm-4.6\",\"messages\":[],\"metadata\":"
                         + "{\"user_id\":\"{\\\"session_id\\\":\\\"39f14736-588b-4119-8d7b-20fd467ab82b\\\"}\"}}",
                 "client vanished")));
@@ -138,7 +132,8 @@ class MessagesHandlerMeteringTest {
                 client,
                 new llm.gateway.route.Breakers(java.time.Clock.systemUTC()),
                 metrics,
-                events::add);
+                events::add,
+                LogCapture.silent());
     }
 
     /**
@@ -180,110 +175,5 @@ class MessagesHandlerMeteringTest {
                         .filter(line -> line.startsWith("gateway_requests_total"))
                         .toList());
         assertTrue(metrics.render().contains("gateway_usage_events_total 1"));
-    }
-
-    /** Minimal northbound exchange; sendResponseHeaders always fails. */
-    private static final class StubExchange extends HttpExchange {
-
-        private final Headers requestHeaders = new Headers();
-        private final Headers responseHeaders = new Headers();
-        private final InputStream requestBody;
-        private final IOException sendHeadersFailure;
-
-        private StubExchange(InputStream requestBody, IOException sendHeadersFailure) {
-            this.requestBody = requestBody;
-            this.sendHeadersFailure = sendHeadersFailure;
-        }
-
-        static StubExchange post(String jsonBody, String sendHeadersFailure) {
-            StubExchange exchange = new StubExchange(
-                    new ByteArrayInputStream(jsonBody.getBytes(StandardCharsets.UTF_8)),
-                    new IOException(sendHeadersFailure));
-            exchange.requestHeaders.set("Authorization", "Bearer " + STATIC_KEY);
-            exchange.requestHeaders.set("Content-Type", "application/json");
-            return exchange;
-        }
-
-        @Override
-        public Headers getRequestHeaders() {
-            return requestHeaders;
-        }
-
-        @Override
-        public Headers getResponseHeaders() {
-            return responseHeaders;
-        }
-
-        @Override
-        public InputStream getRequestBody() {
-            return requestBody;
-        }
-
-        @Override
-        public void sendResponseHeaders(int status, long responseLength) throws IOException {
-            throw sendHeadersFailure;
-        }
-
-        @Override
-        public OutputStream getResponseBody() {
-            return OutputStream.nullOutputStream();
-        }
-
-        @Override
-        public void close() {
-        }
-
-        @Override
-        public URI getRequestURI() {
-            return URI.create("/v1/messages");
-        }
-
-        @Override
-        public String getRequestMethod() {
-            return "POST";
-        }
-
-        @Override
-        public HttpContext getHttpContext() {
-            return null;
-        }
-
-        @Override
-        public InetSocketAddress getRemoteAddress() {
-            return null;
-        }
-
-        @Override
-        public int getResponseCode() {
-            return 0;
-        }
-
-        @Override
-        public InetSocketAddress getLocalAddress() {
-            return null;
-        }
-
-        @Override
-        public String getProtocol() {
-            return "HTTP/1.1";
-        }
-
-        @Override
-        public Object getAttribute(String name) {
-            return null;
-        }
-
-        @Override
-        public void setAttribute(String name, Object value) {
-        }
-
-        @Override
-        public void setStreams(InputStream in, OutputStream out) {
-        }
-
-        @Override
-        public HttpPrincipal getPrincipal() {
-            return null;
-        }
     }
 }
