@@ -1,6 +1,5 @@
 # Fleet model registry. Prices are list prices per million tokens in the
-# provider's published currency — INTERNAL ACCOUNTING ONLY (the GLM side runs
-# on a flat coding-plan subscription). Verified 2026-10-29 against
+# provider's published currency — INTERNAL ACCOUNTING ONLY. Verified 2026-10-29 against
 # https://open.bigmodel.cn/api/anthropic:
 #   - glm-5.3, glm-5.3-flash, glm-5.2, glm-4.6 accepted live (HTTP 200);
 #     glm-5v-turbo resolves but is not on the plan (429).
