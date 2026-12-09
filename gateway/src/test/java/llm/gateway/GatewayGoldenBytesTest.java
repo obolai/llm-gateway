@@ -1,10 +1,13 @@
 package llm.gateway;
 
 import llm.gateway.auth.StaticKeyPolicySource;
+import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.EnforcementConfig;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.FakeRedisClient;
 import llm.gateway.testsupport.Fixtures;
 import llm.gateway.testsupport.LogCapture;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +24,7 @@ import java.time.Clock;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,7 +59,8 @@ class GatewayGoldenBytesTest {
         gateway = new HttpGatewayServer(0,
                 new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), Fixtures.registry(),
                         Fixtures.providers(config), new AnthropicProviderClient(),
-                        new Breakers(Clock.systemUTC()), metrics, event -> { }, LogCapture.silent()),
+                        new Breakers(Clock.systemUTC()), metrics, enforcement(metrics),
+                        event -> { }, LogCapture.silent()),
                 metrics);
     }
 
@@ -66,8 +71,19 @@ class GatewayGoldenBytesTest {
         gateway = new HttpGatewayServer(0,
                 new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), Fixtures.registry(),
                         Fixtures.providers(), new AnthropicProviderClient(),
-                        new Breakers(Clock.systemUTC()), metrics, event -> { }, LogCapture.silent()),
+                        new Breakers(Clock.systemUTC()), metrics, enforcement(metrics),
+                        event -> { }, LogCapture.silent()),
                 metrics);
+    }
+
+    /**
+     * Enforcement over a Redis that is never asked: the static key is
+     * unlimited, and an unexpected call finds no scripted reply, so it
+     * fails the test instead of passing silently.
+     */
+    private static Enforcement enforcement(Metrics metrics) {
+        return new Enforcement(new FakeRedisClient(List.of(), Set.of()),
+                Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
     }
 
     @Test

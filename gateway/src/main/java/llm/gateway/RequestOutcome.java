@@ -5,6 +5,7 @@ import llm.gateway.route.RouteAttempt;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Map;
 
 /**
  * How one request ended — the only input, with method and path, to its line.
@@ -18,7 +19,7 @@ record RequestOutcome(RequestContext context, Integer status, String reason, Str
     /** Answers the client, then reports the rejection. */
     static RequestOutcome rejected(HttpExchange exchange, int status, byte[] body, String reason,
                                    RequestContext context) throws IOException {
-        return rejected(exchange, status, body, reason, context, null);
+        return rejected(exchange, status, body, reason, context, (Throwable) null);
     }
 
     /**
@@ -44,6 +45,18 @@ record RequestOutcome(RequestContext context, Integer status, String reason, Str
         respond(exchange, status, body);
         return new RequestOutcome(context, status, reason, null, error,
                 null, null, null, 0, null, (long) body.length);
+    }
+
+    /**
+     * Answers the client with extra response headers on the answer, then
+     * reports the rejection. A refusal that knows when the client may come
+     * back — a rate limit — states it in the header clients are taught to
+     * read, not only in the body.
+     */
+    static RequestOutcome rejected(HttpExchange exchange, int status, byte[] body, String reason,
+                                   RequestContext context, Map<String, String> headers) throws IOException {
+        headers.forEach((name, value) -> exchange.getResponseHeaders().set(name, value));
+        return rejected(exchange, status, body, reason, context);
     }
 
     /**

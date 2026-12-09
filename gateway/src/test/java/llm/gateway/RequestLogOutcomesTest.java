@@ -4,12 +4,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
+import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.EnforcementConfig;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.FakeRedisClient;
 import llm.gateway.testsupport.Fixtures;
 import llm.gateway.testsupport.LogCapture;
 import llm.gateway.testsupport.StubExchange;
@@ -26,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -103,9 +107,19 @@ class RequestLogOutcomesTest {
     }
 
     private MessagesHandler handler(URI glmEndpoint, ProviderClient client, KeyPolicySource authSource) {
+        // The keys registered here are unlimited, so enforcement is never
+        // asked; an unexpected call finds no scripted reply and fails the
+        // test rather than pass.
+        return handler(glmEndpoint, client, authSource, new Enforcement(new FakeRedisClient(List.of(), Set.of()),
+                Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent()));
+    }
+
+    /** As above, with the admission-time enforcement of the test's choosing. */
+    private MessagesHandler handler(URI glmEndpoint, ProviderClient client, KeyPolicySource authSource,
+                                    Enforcement enforcement) {
         return new MessagesHandler(authSource, Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm", glmEndpoint, "provider-key")),
-                client, new Breakers(Clock.systemUTC()), metrics, events::add, logs.log());
+                client, new Breakers(Clock.systemUTC()), metrics, enforcement, events::add, logs.log());
     }
 
     /** The two keys this suite's requests authenticate with. */
@@ -473,6 +487,8 @@ class RequestLogOutcomesTest {
                 Fixtures.providers(new ProviderConfig("glm",
                         provider.baseUri().resolve("/v1/messages"), "sk-" + marker + "\n")),
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
+                new Enforcement(new FakeRedisClient(List.of(), Set.of()), Clock.systemUTC(),
+                        new EnforcementConfig(200_000), metrics, LogCapture.silent()),
                 events::add, logs.log());
         StubExchange exchange = StubExchange.post(KEY, MESSAGES, null);
 
@@ -546,8 +562,49 @@ class RequestLogOutcomesTest {
         // request it was.
         assertEquals("9", line.path("keyId").asText(), line.toString());
         assertEquals(0, line.path("attempts").asInt(), line.toString());
+
+        // The enforcement refusals are the same kind of turnaway, one step
+        // later in admission — over the key's request rate, or with no budget
+        // counter left to consult — and the standing rule holds for them too:
+        // nothing was forwarded, so nothing is metered.
+        logs.clear();
+        FakeKeyPolicySource rpmCapped = new FakeKeyPolicySource();
+        rpmCapped.put(KEY, new KeyPolicy(9, 1, "logging", List.of("*"), 0, 5, 0, false));
+        MessagesHandler overRate = handler(provider.baseUri().resolve("/v1/messages"),
+                new AnthropicProviderClient(), rpmCapped,
+                new Enforcement(new FakeRedisClient(List.of(45_000L), Set.of()), Clock.systemUTC(),
+                        new EnforcementConfig(200_000), metrics, LogCapture.silent()));
+        StubExchange rateRefused = StubExchange.post(KEY, MESSAGES, null);
+
+        overRate.handle(rateRefused);
+
+        assertEquals(429, rateRefused.getResponseCode());
+        JsonNode rateLine = theRequestLine();
+        assertEquals(429, rateLine.path("status").asInt());
+        assertEquals("rate_limited", rateLine.path("reason").asText());
+
+        logs.clear();
+        FakeKeyPolicySource budgetCapped = new FakeKeyPolicySource();
+        budgetCapped.put(KEY, new KeyPolicy(9, 1, "logging", List.of("*"), 10_000, 0, 0, false));
+        MessagesHandler unchecked = handler(provider.baseUri().resolve("/v1/messages"),
+                new AnthropicProviderClient(), budgetCapped,
+                new Enforcement(new FakeRedisClient(List.of(), Set.of("budget:")), Clock.systemUTC(),
+                        new EnforcementConfig(200_000), metrics, LogCapture.silent()));
+        StubExchange unavailable = StubExchange.post(KEY, MESSAGES, null);
+
+        unchecked.handle(unavailable);
+
+        assertEquals(503, unavailable.getResponseCode());
+        JsonNode unavailableLine = theRequestLine();
+        assertEquals(503, unavailableLine.path("status").asInt());
+        assertEquals("enforcement_unavailable", unavailableLine.path("reason").asText());
+
         assertTrue(provider.capturedRequests().isEmpty(), "no provider may be dialled");
         assertTrue(events.isEmpty(), "nothing was forwarded, so nothing is metered");
+        assertFalse(metrics.render().lines().anyMatch(l -> l.startsWith("gateway_requests_total")),
+                () -> "a refusal must not count as a request: " + metrics.render());
+        assertFalse(metrics.render().lines().anyMatch(l -> l.startsWith("gateway_usage_events_total")),
+                () -> "a refusal must not emit a usage event: " + metrics.render());
         assertTrue(logs.raw().stream().noneMatch(l -> l.contains(marker)),
                 () -> "the header reached the log: " + logs.raw());
     }

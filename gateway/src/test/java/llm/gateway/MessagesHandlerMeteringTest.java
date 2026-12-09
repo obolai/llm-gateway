@@ -2,12 +2,15 @@ package llm.gateway;
 
 import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
+import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.EnforcementConfig;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.proxy.ProviderResult;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.FakeRedisClient;
 import llm.gateway.testsupport.LogCapture;
 import llm.gateway.testsupport.StubExchange;
 import org.junit.jupiter.api.AfterEach;
@@ -17,9 +20,11 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -124,6 +129,10 @@ class MessagesHandlerMeteringTest {
                                            Metrics metrics, List<UsageEvent> events) {
         FakeKeyPolicySource policies = new FakeKeyPolicySource();
         policies.put(STATIC_KEY, new KeyPolicy(1, 1, "metering", List.of("*"), 0, 0, 0, false));
+        // The key is unlimited, so enforcement is never asked; an unexpected
+        // call finds no scripted reply and fails the test rather than pass.
+        Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
+                Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
         return new MessagesHandler(
                 policies,
                 llm.gateway.testsupport.Fixtures.registry(),
@@ -132,6 +141,7 @@ class MessagesHandlerMeteringTest {
                 client,
                 new llm.gateway.route.Breakers(java.time.Clock.systemUTC()),
                 metrics,
+                neverAsked,
                 events::add,
                 LogCapture.silent());
     }

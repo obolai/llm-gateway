@@ -6,6 +6,7 @@ import llm.contract.ModelRegistry;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
 import llm.gateway.body.RequestFacts;
+import llm.gateway.enforce.Enforcement;
 import llm.gateway.errors.AnthropicErrors;
 import llm.gateway.meter.JsonUsageParser;
 import llm.gateway.meter.SseTeeParser;
@@ -39,8 +40,9 @@ import java.util.function.Consumer;
  * longer be written because the client vanished — ends with exactly one
  * emitted {@link UsageEvent} and one {@code metrics.request(status)}
  * increment. Rejections before the first provider call (unknown key, unknown
- * model, model allowlist, body limits, no configured provider) return early
- * unmetered: nothing was forwarded, so there is nothing to charge or count.
+ * model, model allowlist, rate and budget caps, body limits, no configured
+ * provider) return early unmetered: nothing was forwarded, so there is
+ * nothing to charge or count.
  *
  * <p>However a request ends, it leaves exactly one {@code request} log line.
  * {@link #handle} writes it; {@link #serve} reports how the request ended, or
@@ -63,8 +65,8 @@ public final class MessagesHandler implements HttpHandler {
 
     public MessagesHandler(KeyPolicySource authSource, ModelRegistry registry, Providers providers,
                            ProviderClient client, Breakers breakers, Metrics metrics,
-                           Consumer<UsageEvent> usageSink, Log log) {
-        this.admission = new RequestAdmission(authSource, registry, providers, breakers);
+                           Enforcement enforcement, Consumer<UsageEvent> usageSink, Log log) {
+        this.admission = new RequestAdmission(authSource, registry, providers, breakers, enforcement);
         this.forwarder = new ProviderForwarder(client, breakers);
         this.metrics = metrics;
         this.usageSink = usageSink;

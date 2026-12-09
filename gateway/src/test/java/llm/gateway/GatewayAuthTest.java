@@ -2,11 +2,14 @@ package llm.gateway;
 
 import llm.contract.KeyPolicy;
 import llm.gateway.auth.StaticKeyPolicySource;
+import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.EnforcementConfig;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.FakeRedisClient;
 import llm.gateway.testsupport.Fixtures;
 import llm.gateway.testsupport.LogCapture;
 import org.junit.jupiter.api.AfterEach;
@@ -20,6 +23,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,12 +43,17 @@ class GatewayAuthTest {
     private void boot(FakeProvider fake) throws IOException {
         provider = fake;
         Metrics metrics = new Metrics();
+        // Every key this suite registers is unlimited, so enforcement is
+        // never asked; an unexpected call finds no scripted reply and fails
+        // the test rather than pass.
+        Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
+                Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies,
                 Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm",
                         fake.baseUri().resolve("/v1/messages"), "provider-key")),
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
-                metrics, event -> { }, LogCapture.silent()), metrics);
+                metrics, neverAsked, event -> { }, LogCapture.silent()), metrics);
     }
 
     private HttpResponse<String> post(String token, String model) throws Exception {
