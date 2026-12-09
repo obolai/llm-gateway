@@ -110,8 +110,8 @@ class RequestLogOutcomesTest {
 
     /** The two keys this suite's requests authenticate with. */
     private void registerKeys() {
-        policies.put(KEY, new KeyPolicy(9, 1, "logging", List.of("*"), 0, 0, false));
-        policies.put(NARROW_KEY, new KeyPolicy(10, 1, "narrow", List.of("glm-4.6"), 0, 0, false));
+        policies.put(KEY, new KeyPolicy(9, 1, "logging", List.of("*"), 0, 0, 0, false));
+        policies.put(NARROW_KEY, new KeyPolicy(10, 1, "narrow", List.of("glm-4.6"), 0, 0, 0, false));
     }
 
     private HttpResponse<String> post(String token, String body) throws Exception {

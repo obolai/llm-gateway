@@ -69,7 +69,7 @@ class RequestLogTraceTest {
 
     @BeforeEach
     void registerKey() {
-        policies.put(KEY, new KeyPolicy(9, 1, "trace", List.of("*"), 0, 0, false));
+        policies.put(KEY, new KeyPolicy(9, 1, "trace", List.of("*"), 0, 0, 0, false));
     }
 
     @AfterEach
@@ -336,7 +336,7 @@ class RequestLogTraceTest {
         // swapped-in provider key — is planted under a marker and searched for at
         // DEBUG. The provider is checked to have received them: not vacuous.
         String token = "sk-SENTINEL_TOKEN_9f3a";
-        policies.put(token, new KeyPolicy(9, 1, "trace", List.of("*"), 0, 0, false));
+        policies.put(token, new KeyPolicy(9, 1, "trace", List.of("*"), 0, 0, 0, false));
         FakeProvider glmFake = fake(200, SERVED);
         boot(config(glmFake, "glm", "SENTINEL_PROVIDER_KEY"));
         String body = "{\"model\":\"glm-5.3\",\"messages\":[{\"role\":\"user\",\"content\":\"SENTINEL_BODY_9f3a\"}],"

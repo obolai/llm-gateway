@@ -15,7 +15,8 @@ import java.util.Optional;
  */
 public final class StaticKeyPolicySource implements KeyPolicySource {
 
-    private static final KeyPolicy ALLOW_ALL = new KeyPolicy(0, 0, "static", List.of("*"), 0, 0, false);
+    private static final KeyPolicy ALLOW_ALL =
+            new KeyPolicy(0, 0, "static", List.of("*"), 0, 0, 0, false);
 
     private final byte[] expected;
 

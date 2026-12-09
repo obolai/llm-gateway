@@ -15,7 +15,7 @@ class FakeKeyPolicySourceTest {
     @Test
     void putLookupRemoveRoundTrip() {
         FakeKeyPolicySource source = new FakeKeyPolicySource();
-        KeyPolicy policy = new KeyPolicy(1, 1, "t", List.of("*"), 0, 0, false);
+        KeyPolicy policy = new KeyPolicy(1, 1, "t", List.of("*"), 0, 0, 0, false);
         assertFalse(source.lookup("sk-llm-fake").isPresent());
         source.put("sk-llm-fake", policy);
         assertEquals(Optional.of(policy), source.lookup("sk-llm-fake"));
@@ -31,7 +31,7 @@ class FakeKeyPolicySourceTest {
     @Test
     void presentLookupReturnsPolicyForTask7Scenarios() {
         FakeKeyPolicySource source = new FakeKeyPolicySource();
-        source.put("sk-llm-fake", new KeyPolicy(7, 3, "team", List.of("glm-4.6"), 500, 60, false));
+        source.put("sk-llm-fake", new KeyPolicy(7, 3, "team", List.of("glm-4.6"), 500, 60, 0, false));
         assertTrue(source.lookup("sk-llm-fake").isPresent());
         assertEquals("team", source.lookup("sk-llm-fake").orElseThrow().teamName());
     }

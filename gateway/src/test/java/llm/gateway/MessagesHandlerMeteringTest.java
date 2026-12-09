@@ -123,7 +123,7 @@ class MessagesHandlerMeteringTest {
     private static MessagesHandler handler(URI endpoint, ProviderClient client,
                                            Metrics metrics, List<UsageEvent> events) {
         FakeKeyPolicySource policies = new FakeKeyPolicySource();
-        policies.put(STATIC_KEY, new KeyPolicy(1, 1, "metering", List.of("*"), 0, 0, false));
+        policies.put(STATIC_KEY, new KeyPolicy(1, 1, "metering", List.of("*"), 0, 0, 0, false));
         return new MessagesHandler(
                 policies,
                 llm.gateway.testsupport.Fixtures.registry(),

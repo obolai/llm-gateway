@@ -56,7 +56,7 @@ class GatewayRoutingTest {
             throws IOException {
         glm = glmFake;
         deepseek = deepseekFake;
-        policies.put(STATIC_KEY, new KeyPolicy(9, 1, "routing", allowlist, 0, 0, false));
+        policies.put(STATIC_KEY, new KeyPolicy(9, 1, "routing", allowlist, 0, 0, 0, false));
         List<ProviderConfig> configs = new ArrayList<>();
         if (glmFake != null) {
             configs.add(new ProviderConfig("glm", glmFake.baseUri().resolve("/v1/messages"), "k1"));

@@ -70,7 +70,7 @@ class GatewayAuthTest {
 
     @Test
     void disallowedModelGetsAnthropic403AndNeverDialsProvider() throws Exception {
-        policies.put("sk-llm-good", new KeyPolicy(3, 1, "t", List.of("glm-4.6"), 0, 0, false));
+        policies.put("sk-llm-good", new KeyPolicy(3, 1, "t", List.of("glm-4.6"), 0, 0, 0, false));
         boot(FakeProvider.startJson(200, "{}"));
         HttpResponse<String> response = post("sk-llm-good", "deepseek-v4-pro");
         assertEquals(403, response.statusCode());
@@ -82,7 +82,7 @@ class GatewayAuthTest {
     void allowAllWildcardPassesAnyModel() throws Exception {
         // "*" admits any registered model — unregistered names 404 before the
         // allowlist is ever consulted.
-        policies.put("sk-llm-star", new KeyPolicy(4, 1, "t", List.of("*"), 0, 0, false));
+        policies.put("sk-llm-star", new KeyPolicy(4, 1, "t", List.of("*"), 0, 0, 0, false));
         boot(FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":1}}"));
         assertEquals(200, post("sk-llm-star", "glm-4.6").statusCode());
     }

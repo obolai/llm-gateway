@@ -63,7 +63,7 @@ class GatewayStreamingTest {
     private void boot(FakeProvider fake, URI endpoint) throws IOException {
         provider = fake;
         metrics = new Metrics();
-        policies.put(STATIC_KEY, new KeyPolicy(1, 1, "streaming", List.of("*"), 0, 0, false));
+        policies.put(STATIC_KEY, new KeyPolicy(1, 1, "streaming", List.of("*"), 0, 0, 0, false));
         gateway = new HttpGatewayServer(0, new MessagesHandler(
                 policies,
                 Fixtures.registry(),
