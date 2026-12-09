@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke through the kind NodePort with a REAL virtual key:
 # create ephemeral key via admin api -> per-provider non-stream + stream ->
-# forced glm->deepseek failover -> revoke.
+# forced glm->deepseek failover -> rpm/budget enforcement legs -> revoke.
 set -euo pipefail
 
 BASE="${LLM_PROXY_URL:-http://127.0.0.1:30080}"
@@ -62,6 +62,27 @@ await_streams_drained() {
     sleep 0.5
   done
   echo "note: streams_active not 0 within 10s — live traffic may be streaming; leak-proofing is pinned in GatewayStreamingTest"
+}
+
+# One /v1/messages exchange through the NodePort. Retries only transport
+# failures — curl died before any status arrived, so no admission decision was
+# consumed; a received status is final. Prints it, or TRANSPORT after 3 tries.
+gateway_request() { # key, output-file prefix (writes $2.body, $2.headers)
+  local code i
+  for i in 1 2 3; do
+    if code=$(curl -sS --max-time 15 -o "$2.body" -D "$2.headers" \
+        -w '%{http_code}' "$BASE/v1/messages" \
+        -H "authorization: Bearer $1" \
+        -H "content-type: application/json" \
+        -H "anthropic-version: 2023-06-01" \
+        -d "{\"model\":\"$GLM_MODEL\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: OK\"}]}"); then
+      if [ -n "$code" ] && [ "$code" != "000" ]; then
+        printf '%s\n' "$code"
+        return 0
+      fi
+    fi
+  done
+  printf 'TRANSPORT\n'
 }
 
 echo "== admin healthz"
@@ -205,6 +226,143 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
 else
   echo "skip: forced failover (deepseek key absent)"
 fi
+
+echo "== rpm enforcement (limit 3, burst 6)"
+CREATED=$(curl -fsS -X POST "$ADMIN/keys" \
+  -H "authorization: Bearer $ADMIN_TOKEN" \
+  -H "content-type: application/json" \
+  -d "{\"team\":\"$TEAM\",\"models\":[\"$GLM_MODEL\"],\"dailyBudgetCents\":100,\"rpmLimit\":3}")
+RPM_KEY=$(printf '%s' "$CREATED" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')
+RPM_KEY_ID=$(printf '%s' "$CREATED" | python3 -c 'import json,sys; print(json.load(sys.stdin)["keyId"])')
+echo "rpm key id: $RPM_KEY_ID (rpmLimit 3)"
+
+# Admissions are counted in a 60s rolling window, so the burst fires all six
+# calls at once: sequential calls with a slow response in front of them could
+# straddle the window edge and admit more than the limit (a false red).
+for i in $(seq 1 6); do
+  gateway_request "$RPM_KEY" "/tmp/llm-smoke-rpm-$i" > "/tmp/llm-smoke-rpm-$i.code" &
+done
+wait
+
+ADMITTED=0
+DENIED=0
+for i in $(seq 1 6); do
+  CODE=$(cat "/tmp/llm-smoke-rpm-$i.code")
+  case "$CODE" in
+    200)
+      ADMITTED=$((ADMITTED + 1))
+      python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["usage"]; assert u.get("output_tokens",0)>0, u' "/tmp/llm-smoke-rpm-$i.body"
+      ;;
+    429)
+      DENIED=$((DENIED + 1))
+      grep -qE 'rpm limit reached for this key, retry after [0-9]+s' "/tmp/llm-smoke-rpm-$i.body"
+      RETRY_AFTER=$(tr -d '\r' < "/tmp/llm-smoke-rpm-$i.headers" | awk 'tolower($1)=="retry-after:" {print $2}')
+      case "$RETRY_AFTER" in
+        ''|*[!0-9]*)
+          echo "429 without a numeric Retry-After header"
+          exit 1
+          ;;
+      esac
+      if [ "$RETRY_AFTER" -lt 1 ]; then
+        echo "429 with Retry-After $RETRY_AFTER, expected a positive wait"
+        exit 1
+      fi
+      ;;
+    TRANSPORT)
+      echo "rpm burst call $i never reached the gateway: transport failures, no HTTP status"
+      exit 1
+      ;;
+    *)
+      echo "unexpected status '$CODE' during the rpm burst"
+      exit 1
+      ;;
+  esac
+done
+if [ "$ADMITTED" -ne 3 ] || [ "$DENIED" -ne 3 ]; then
+  echo "expected exactly 3 admitted + 3 denied against rpmLimit 3, got $ADMITTED admitted, $DENIED denied"
+  exit 1
+fi
+echo "rpm burst: 3 admitted, 3 denied with Retry-After (last: ${RETRY_AFTER}s)"
+
+# The denied calls added no window entries, so the key unlocks once the burst's
+# oldest admission ages past 60s. Poll for it like the revoke check below: only
+# a passing request inside the deadline proves the window actually rolls.
+RECOVERED="no-response"
+for i in $(seq 1 35); do
+  if CODE=$(curl -sS -o /tmp/llm-smoke-rpm-recovered.body -w '%{http_code}' "$BASE/v1/messages" \
+      -H "authorization: Bearer $RPM_KEY" \
+      -H "content-type: application/json" \
+      -H "anthropic-version: 2023-06-01" \
+      -d "{\"model\":\"$GLM_MODEL\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: OK\"}]}"); then
+    if [ "$CODE" = "200" ]; then
+      RECOVERED="200"
+      break
+    fi
+    if [ "$CODE" != "429" ]; then
+      echo "unexpected status $CODE while waiting out the rate window"
+      exit 1
+    fi
+    RECOVERED="429"
+  else
+    RECOVERED="curl-error"
+  fi
+  sleep 2
+done
+if [ "$RECOVERED" != "200" ]; then
+  echo "rate window did not clear within 70s (last outcome: $RECOVERED)"
+  exit 1
+fi
+python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["usage"]; assert u.get("output_tokens",0)>0, u' /tmp/llm-smoke-rpm-recovered.body
+echo "rate window rolled: the key is admitted again"
+
+echo "== budget enforcement (daily cap below one request's estimate)"
+# The gateway reserves a fixed $0.20 estimate per request, so a one-cent daily
+# cap must deny the key's very first request, before any upstream call is made.
+CREATED=$(curl -fsS -X POST "$ADMIN/keys" \
+  -H "authorization: Bearer $ADMIN_TOKEN" \
+  -H "content-type: application/json" \
+  -d "{\"team\":\"$TEAM\",\"models\":[\"$GLM_MODEL\"],\"dailyBudgetCents\":1}")
+BUDGET_KEY=$(printf '%s' "$CREATED" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')
+BUDGET_KEY_ID=$(printf '%s' "$CREATED" | python3 -c 'import json,sys; print(json.load(sys.stdin)["keyId"])')
+echo "budget key id: $BUDGET_KEY_ID (daily cap \$0.01)"
+
+CODE=$(gateway_request "$BUDGET_KEY" /tmp/llm-smoke-budget)
+case "$CODE" in
+  429) ;;
+  TRANSPORT)
+    echo "budget request never reached the gateway: transport failures, no HTTP status"
+    exit 1
+    ;;
+  *)
+    echo "expected 429 on the first request under a \$0.01 daily cap, got $CODE"
+    exit 1
+    ;;
+esac
+grep -qF 'daily cap $0.01 reached, resets 00:00 UTC' /tmp/llm-smoke-budget.body
+
+# The deny must leave the day counter untouched: a refused request must not
+# book spend against a cap it never reached.
+DAY=$(date -u +%Y%m%d)
+CONSUMED=$(kubectl -n llm exec deployment/redis -- redis-cli GET "budget:$BUDGET_KEY_ID:$DAY")
+if [ "$CONSUMED" != "(nil)" ]; then
+  echo "denied request consumed budget: counter holds '$CONSUMED'"
+  exit 1
+fi
+echo "budget deny: 429 with the daily-cap hint, day counter left empty"
+curl -fsS -X DELETE "$ADMIN/keys/$BUDGET_KEY_ID" -H "authorization: Bearer $ADMIN_TOKEN" > /dev/null
+
+echo "== enforcement keys carry TTLs"
+# Rate windows and day counters outlive their requests by design; both must
+# carry expirations so an abandoned key's enforcement state disappears instead
+# of accumulating forever. The rpm key's ids name the keys its traffic wrote.
+RL_TTL=$(kubectl -n llm exec deployment/redis -- redis-cli TTL "rl:$RPM_KEY_ID")
+BUDGET_TTL=$(kubectl -n llm exec deployment/redis -- redis-cli TTL "budget:$RPM_KEY_ID:$DAY")
+if [ "$RL_TTL" -le 0 ] || [ "$BUDGET_TTL" -le 0 ]; then
+  echo "expected positive TTLs, got rl:$RPM_KEY_ID=$RL_TTL budget:$RPM_KEY_ID:$DAY=$BUDGET_TTL"
+  exit 1
+fi
+echo "enforcement TTLs: rl=${RL_TTL}s budget-day=${BUDGET_TTL}s"
+curl -fsS -X DELETE "$ADMIN/keys/$RPM_KEY_ID" -H "authorization: Bearer $ADMIN_TOKEN" > /dev/null
 
 echo "== revoked key no longer authenticates"
 curl -fsS -X DELETE "$ADMIN/keys/$KEY_ID" -H "authorization: Bearer $ADMIN_TOKEN" > /dev/null
