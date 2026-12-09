@@ -377,3 +377,33 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
   block rejected by both providers after failover — body-rejection is not
   provider-unavailability) logged for the retro candidate list. **T3
   complete** after controller verification green.
+- [2026-12-09] T4 implementer complete (64 tool calls, ~14 min): 7 new
+  tests (exact adjust args incl. negative delta, failover priced under the
+  failover row, zero-usage releases the estimate, adjust-time Redis failure
+  leaves the response untouched, missing-price guard via a codec-bypass
+  seam, unlimited never adjusts); 297 tests green. Plan erratum noted: the
+  "usage-event emission executor" the plan pointed at does not exist — the
+  usage sink runs inline in `forward()`'s finally on the request's virtual
+  thread; the adjust sits there, after `meter(...)`. Cost-if-wrong:
+  negligible. Judgment calls for review: pricing key = `served.modelId()`;
+  the missing-price guard also increments the failures counter. Controller
+  verification green. Review dispatched.
+- [2026-12-09] T4 review: **PASS** — 9/9 pins, reviewer recomputed the test
+  arithmetic independently (mapping-swap would give 324, not 234/117 — the
+  fixtures discriminate); pricing-key reasoning verified (failover row,
+  alias equivalence, guard covers the codec's per-id-not-per-model_id
+  nuance); inline-in-finally placement confirmed past the client-visible
+  window. Dispositions: F1 (guard comment 4 lines) — fix, reflow to 3 and
+  tighten the codec-guarantee wording (F2 folded in); O1 (midnight-straddling
+  release lands in the new day's counter — inherent to the pinned Lua,
+  bounded by one estimate) recorded; O2 (adjust catches only
+  RedisUnavailableException — test-fake hygiene) recorded; O3 (zero-usage +
+  missing price skips the release — conservative) recorded; O4
+  (Enforcement's own adjust-failed line lacks requestId — additive future
+  change, correctly not attempted in-task) noted as follow-up candidate.
+  **Third consecutive task with a >3-line comment finding — retro
+  candidate: the rule's letter keeps costing a fix round; either tighten
+  briefs or harvest a template.**
+- [2026-12-09] T4 fix round complete: guard comment reflowed to 3 lines
+  with the per-id vs per-model_id distinction stated plainly; test class
+  green. Controller verification green. **T4 complete.**
