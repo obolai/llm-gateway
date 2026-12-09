@@ -356,3 +356,24 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
   lines, adjust untouched; tests use `LogCapture.silent()` per repo idiom.
   281 tests / coverage gates green. Controller verification green. **T2
   complete.**
+- [2026-12-09] T3 implementer complete (106 tool calls, ~19 min): admission
+  wiring, GatewayConfig EnforcementSettings (env defaults + fail-fast),
+  RequestOutcome headers variant, AnthropicErrors factories, 9 new tests
+  (golden 429/503, Retry-After ceil, unlimited+throwing, allowlist-first,
+  refused-never-metered legs); 290 tests green, gates green. **Ruling 3:**
+  the plan pinned construction of Resp2Client/Enforcement inside
+  MessagesHandler, which is mutually exclusive with test injection —
+  construction sits in `Main` (authSource/providers idiom); Enforcement is
+  the injected +1 param through MessagesHandler → RequestAdmission.
+  Cost-if-wrong: none — same object graph, every pin runs as written.
+  Controller verification green. Review dispatched.
+- [2026-12-09] T3 review: **FAIL→fixed** — one blocker (test-only): the
+  served-path tests asserted the metered event immediately after `send()`,
+  racing the handler's post-response metering (the routing suite's
+  `awaitEvent()` idiom exists for exactly this); fixed by replicating it,
+  race gone over 3 forced runs. F2 (two 4-line intents) tightened. All 10
+  pins otherwise PASS; product code had no defect. Side observation during
+  the incident window: an unrelated production 422 (mcp_tool_use content
+  block rejected by both providers after failover — body-rejection is not
+  provider-unavailability) logged for the retro candidate list. **T3
+  complete** after controller verification green.
