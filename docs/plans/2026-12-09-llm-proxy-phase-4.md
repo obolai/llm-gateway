@@ -421,3 +421,11 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
   curl gets the same wrapper. F3: pin the full body text with the
   retry-after tail. N3 one-word fix folded in; N1 `--max-time 15` folded
   into the wrapper. Fix dispatched.
+- [2026-12-09] T5a fix complete: `gateway_request` wrapper implements the
+  pinned semantics (retry only on no-status, ≤3 attempts, TRANSPORT verdict
+  distinct from wrong-status); budget leg wrapped; full-body deny pin;
+  recovery-loop 429 reporting. Implementer functionally tested the shipped
+  wrapper text (closed port → 3 attempts → TRANSPORT; dummy 429 server →
+  exactly one request served — finality proven). Controller spot-check of
+  the wrapper + `bash -n` clean. **T5a complete** (files only). **T5b —
+  deploy + live smoke — awaiting the owner's window.**
