@@ -321,3 +321,38 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
   test constructors — moves into Task 2; Task 3 shrinks to admission wiring
   plus the error/metric surfaces.** Cost-if-wrong: none — identical diff,
   different task boundary.
+- [2026-12-09] T2 implementer complete (83 tool calls, ~17 min). New
+  `llm.gateway.enforce` (8 classes) + FakeRedisClient; ripple swept incl.
+  compiler-found KeyPolicyTest ×3; `./gradlew clean test check` 281 tests
+  green, coverage gate green, enforce package 100% line coverage. Two
+  judgment calls flagged for review: KeyPolicyTest carries a real value
+  (contract-enumeration test); Enforcement's four warn events use
+  `Log.toStderr` because the pinned constructor carries no logger —
+  **review focus: does request-path code comply with the logging rules?**
+  Controller verification: `./gradlew test check` green on the branch.
+- [2026-12-09] T2 review: **PASS**, 10/10 pins, Lua verbatim character-level,
+  RedisClient frozen, ripple complete (18 constructor sites). **Ruling 2:**
+  the plan's pinned 4-param constructor forced a self-constructed
+  `Log.toStderr("gateway", WARN)`, breaching frozen logging-spec decisions
+  L3 (threshold from `LOG_LEVEL`, read once at startup — a hard-coded WARN
+  is unsilenceable and `budget_soft_alert` fires per-request at ≥80%) and
+  L8 (requestId on any line about a request; `check` already receives it).
+  A plan pin cannot override a shipped spec decision. **Ruling: the
+  constructor gains `Log` as a 5th parameter; T3 wiring injects the service
+  logger; the three check-path events carry requestId** (`budget_adjust_failed`
+  stays keyId-scoped — adjust's pinned signature has no requestId). Declined:
+  relocation to the T3 call site — `enforcement_degraded` is not derivable
+  from the result types and the 80% logic would duplicate. Cost-if-wrong:
+  none (additive param, single construction site). Dispositions: F1 (three
+  intent comments >3 lines) — fix; F2 — ruling 2, both parts dispatched;
+  N1 (daily estimate stands after a team deny or budget-path throw —
+  conservative direction, inherent to per-dimension scripts) — recorded;
+  N2 (team counter written even when team unlimited — matches the pin)
+  — recorded; N3 (truncated utilization %) — fine; N4 (grandfathered
+  identifier in a swept line) — noted for a later hygiene sweep.
+- [2026-12-09] T2 fix round complete: F1 tightened (3 intents to ≤3 lines);
+  ruling 2 implemented — constructor `(redis, clock, cfg, metrics, log)`,
+  injected logger on all four events, requestId on the three check-path
+  lines, adjust untouched; tests use `LogCapture.silent()` per repo idiom.
+  281 tests / coverage gates green. Controller verification green. **T2
+  complete.**
