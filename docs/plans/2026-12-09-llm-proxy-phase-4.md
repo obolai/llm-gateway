@@ -429,3 +429,30 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
   exactly one request served — finality proven). Controller spot-check of
   the wrapper + `bash -n` clean. **T5a complete** (files only). **T5b —
   deploy + live smoke — awaiting the owner's window.**
+- [2026-12-09] **T5b deploy** (owner window opened): `make deploy` rolled
+  gateway + control-plane to the branch image; registry `2026-12-09.1`
+  (USD, 10 models) loaded and logged by both replicas. Smoke red twice.
+  **Ruling 4** (harness sequencing, not product): the forced-failover leg's
+  restore rollout was still killing pods when the rpm burst fired — last kill
+  14:22:19, first burst request 14:22:20. `rollout status` returns once the
+  old pod *objects* are deleted, not when the containers finish terminating,
+  so the most connection-sensitive leg ran inside the churn window the leg
+  itself creates; the second run died earlier still, on the failover leg's
+  own single-shot curl. Fix: `await_gateway_settled` after every rollout the
+  script triggers (script start, failover break, restore — no terminating
+  pod, all Ready, then a 2s endpoint-propagation settle), and the failover
+  curl now goes through the existing `gateway_request` wrapper (one home for
+  the retry semantics). Cost-if-wrong: seconds of extra wait per rollout; no
+  product change.
+- [2026-12-09] **Ruling 5** (live-only assertion defect): the budget leg's
+  deny-consumes-nothing check compared against `(nil)`, but captured
+  `redis-cli` output is not a TTY, so a nil reply renders as a bare newline —
+  the assertion could never pass. Product verified correct first
+  (`EXISTS budget:{id}:{day}` → 0, deny books nothing). Fix: `--no-raw` on
+  that GET. Cost-if-wrong: none.
+- [2026-12-09] T5b smoke green (standalone run): glm + deepseek stream and
+  non-stream, forced failover served and metered, rpm burst 3 admitted /
+  3 denied with numeric `Retry-After` and window recovery, `$0.01`-cap
+  first-request 429 with the day counter left empty, TTLs `rl=69s` /
+  `budget-day=144000s`, revoke 401. Full `make deploy` re-run queued to
+  exercise the post-rollout window under the settle-wait.

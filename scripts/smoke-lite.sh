@@ -64,6 +64,29 @@ await_streams_drained() {
   echo "note: streams_active not 0 within 10s — live traffic may be streaming; leak-proofing is pinned in GatewayStreamingTest"
 }
 
+# rollout status returns before the old containers finish terminating, and the
+# NodePort path drops connections into that window (empty replies, no status).
+# Every request leg waits for the pod set to settle before it fires.
+await_gateway_settled() {
+  for _ in $(seq 1 30); do
+    if kubectl -n llm get pods -l app=gateway -o json 2>/dev/null | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["items"]
+settled = bool(items) and all(
+    p["metadata"].get("deletionTimestamp") is None
+    and any(c.get("type") == "Ready" and c.get("status") == "True"
+            for c in p["status"].get("conditions", []))
+    for p in items)
+sys.exit(0 if settled else 1)'; then
+      sleep 2  # endpoint propagation after the last pod transition
+      return 0
+    fi
+    sleep 2
+  done
+  echo "gateway pods never settled (terminating or unready for 60s)"
+  exit 1
+}
+
 # One /v1/messages exchange through the NodePort. Retries only transport
 # failures — curl died before any status arrived, so no admission decision was
 # consumed; a received status is final. Prints it, or TRANSPORT after 3 tries.
@@ -87,6 +110,8 @@ gateway_request() { # key, output-file prefix (writes $2.body, $2.headers)
 
 echo "== admin healthz"
 curl -fsS "$ADMIN/healthz" && echo
+
+await_gateway_settled
 
 echo "== gateway pods loaded the registry"
 # Per-pod (the -l multi-pod stream proved unreliable); every serving pod
@@ -200,19 +225,28 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   restore_glm_url() {
     kubectl -n llm set env deployment/gateway GLM_BASE_URL="$GLM_BASE_URL_LIVE" > /dev/null
     kubectl -n llm rollout status deployment/gateway --timeout=120s > /dev/null
+    await_gateway_settled
   }
   trap restore_glm_url EXIT
   kubectl -n llm set env deployment/gateway GLM_BASE_URL="http://127.0.0.1:1" > /dev/null
   kubectl -n llm rollout status deployment/gateway --timeout=120s > /dev/null
+  await_gateway_settled
 
   # glm is now unreachable for every replica; a glm-5.3 request must still
   # succeed — served by the failover pair — and the usage event must say so.
-  SERVED=$(curl -fsS "$BASE/v1/messages" \
-    -H "authorization: Bearer $KEY" \
-    -H "content-type: application/json" \
-    -H "anthropic-version: 2023-06-01" \
-    -d "{\"model\":\"$GLM_MODEL\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: OK\"}]}" \
-    | python3 -c 'import json,sys; u=json.load(sys.stdin)["usage"]; assert u.get("output_tokens",0)>0, u; print("served")')
+  CODE=$(gateway_request "$KEY" /tmp/llm-smoke-failover)
+  case "$CODE" in
+    200) ;;
+    TRANSPORT)
+      echo "failover request never reached the gateway: transport failures, no HTTP status"
+      exit 1
+      ;;
+    *)
+      echo "expected the failover pair to serve a glm-5.3 request, got $CODE"
+      exit 1
+      ;;
+  esac
+  SERVED=$(python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["usage"]; assert u.get("output_tokens",0)>0, u; print("served")' /tmp/llm-smoke-failover.body)
   echo "failover response: $SERVED"
   kubectl -n llm get pods -l app=gateway -o name \
     | while read -r POD; do kubectl -n llm logs "${POD#pod/}" --since=2m 2>/dev/null; done \
@@ -341,9 +375,10 @@ esac
 grep -qF 'daily cap $0.01 reached, resets 00:00 UTC' /tmp/llm-smoke-budget.body
 
 # The deny must leave the day counter untouched: a refused request must not
-# book spend against a cap it never reached.
+# book spend against a cap it never reached. --no-raw is required: captured
+# output is not a TTY, so redis-cli would print a bare newline for a nil reply.
 DAY=$(date -u +%Y%m%d)
-CONSUMED=$(kubectl -n llm exec deployment/redis -- redis-cli GET "budget:$BUDGET_KEY_ID:$DAY")
+CONSUMED=$(kubectl -n llm exec deployment/redis -- redis-cli --no-raw GET "budget:$BUDGET_KEY_ID:$DAY")
 if [ "$CONSUMED" != "(nil)" ]; then
   echo "denied request consumed budget: counter holds '$CONSUMED'"
   exit 1
