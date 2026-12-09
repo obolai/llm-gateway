@@ -277,9 +277,9 @@ genie's k8s way, verbatim pattern:
    policy via 60s cache.
 3. **DeepSeek + model registry + circuit breaker + failover.**
 4. **Redis enforcement** — rate limits + budgets.
-5. **Session affinity.**
-6. **Metering pipeline** — Redis Streams consumer → ledger, price book,
+5. **Metering pipeline** — Redis Streams consumer → ledger, price book,
    `llm usage`.
+6. **Session affinity.**
 
 ## Non-goals (marked seams, D13)
 
@@ -300,3 +300,12 @@ genie's k8s way, verbatim pattern:
   capability, not assumed.
 - **GLM model IDs drift** (glm-4.6 → 4.7 → 5.x): registry is data, not code —
   bump the YAML.
+
+## Amendments
+
+- 2026-12-08 — Build order: former phases 5 and 6 swapped; metering pipeline
+  now precedes session affinity. Ruling (Jay, phase-4 spec walkthrough): cost
+  visibility — the ledger and `llm usage` — feeds the planned admin-panel UI
+  and is the near-term want; affinity re-assessed as rare-event insurance
+  (failover cache migration, per-replica breaker divergence), not a daily
+  saver. Decision content unchanged; execution order only.
