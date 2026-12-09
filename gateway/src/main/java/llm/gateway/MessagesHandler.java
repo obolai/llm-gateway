@@ -2,11 +2,14 @@ package llm.gateway;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
+import llm.contract.KeyPolicy;
 import llm.contract.ModelRegistry;
+import llm.contract.PriceEntry;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
 import llm.gateway.body.RequestFacts;
 import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.Money;
 import llm.gateway.errors.AnthropicErrors;
 import llm.gateway.meter.JsonUsageParser;
 import llm.gateway.meter.SseTeeParser;
@@ -26,6 +29,7 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
@@ -39,10 +43,12 @@ import java.util.function.Consumer;
  * unavailable, a connection dropping mid-stream, or a response that can no
  * longer be written because the client vanished — ends with exactly one
  * emitted {@link UsageEvent} and one {@code metrics.request(status)}
- * increment. Rejections before the first provider call (unknown key, unknown
- * model, model allowlist, rate and budget caps, body limits, no configured
- * provider) return early unmetered: nothing was forwarded, so there is
- * nothing to charge or count.
+ * increment. A key with a budget also has its reservation corrected on the
+ * same path: the flat estimate the admission took out becomes what the
+ * served model actually cost. Rejections before the first provider call
+ * (unknown key, unknown model, model allowlist, rate and budget caps, body
+ * limits, no configured provider) return early unmetered: nothing was
+ * forwarded, so there is nothing to charge or count.
  *
  * <p>However a request ends, it leaves exactly one {@code request} log line.
  * {@link #handle} writes it; {@link #serve} reports how the request ended, or
@@ -59,6 +65,8 @@ public final class MessagesHandler implements HttpHandler {
 
     private final RequestAdmission admission;
     private final ProviderForwarder forwarder;
+    private final ModelRegistry registry;
+    private final Enforcement enforcement;
     private final Metrics metrics;
     private final Consumer<UsageEvent> usageSink;
     private final Log log;
@@ -68,6 +76,8 @@ public final class MessagesHandler implements HttpHandler {
                            Enforcement enforcement, Consumer<UsageEvent> usageSink, Log log) {
         this.admission = new RequestAdmission(authSource, registry, providers, breakers, enforcement);
         this.forwarder = new ProviderForwarder(client, breakers);
+        this.registry = registry;
+        this.enforcement = enforcement;
         this.metrics = metrics;
         this.usageSink = usageSink;
         this.log = log;
@@ -118,7 +128,8 @@ public final class MessagesHandler implements HttpHandler {
 
     /**
      * Forwards an admitted request, streams the provider's answer back to the
-     * client, and meters the request exactly once whatever happens on the way.
+     * client, meters the request exactly once whatever happens on the way,
+     * and corrects whatever budget the admission reserved.
      */
     private RequestOutcome forward(HttpExchange exchange, Admitted admitted, Log requestLog)
             throws IOException {
@@ -161,6 +172,7 @@ public final class MessagesHandler implements HttpHandler {
             // snapshot stays ZERO: no bytes ever arrived from the provider.
         } finally {
             meter(admitted, served, snapshot, status, answer.ttftMs(), elapsedMs(forwardStart));
+            adjustBudget(admitted, served, snapshot, requestLog);
         }
         warnIfUsageUnreadable(requestLog, served, status, answer, snapshot);
         return ended(context, served, attemptsMade, status, unreachable, answer);
@@ -318,6 +330,41 @@ public final class MessagesHandler implements HttpHandler {
                 ttftMs, latencyMs, status, served.routeReason(), Instant.now(), context.requestId());
         usageSink.accept(event);
         metrics.usageEvent();
+    }
+
+    /**
+     * Corrects the budget a served request reserved: the flat estimate the
+     * admission check took out is replaced by what the response actually
+     * cost, priced per token kind under the model that served it — after a
+     * failover, that hop's prices, because its model generated the tokens.
+     * Usage of zero prices to zero, which returns the whole estimate: an
+     * abandoned request must not eat budget. The correction rides the same
+     * post-response path as the usage event, so nothing it does can reach
+     * the answer the client already has.
+     */
+    private void adjustBudget(Admitted admitted, RouteAttempt served, UsageSnapshot snapshot,
+                              Log requestLog) {
+        KeyPolicy policy = admitted.policy();
+        if (policy.dailyBudgetCents() <= 0 && policy.monthlyBudgetCents() <= 0) {
+            return; // nothing was reserved, so there is nothing to correct
+        }
+        PriceEntry price = registry.prices().get(served.modelId().toLowerCase(Locale.ROOT));
+        if (price == null) {
+            // The codec prices every registry id, not the provider-side
+            // model id this lookup keys on; skipping leaves the estimate
+            // reserved — the conservative side — and says so.
+            metrics.budgetAdjustFailure();
+            requestLog.warn("budget_adjust_failed", "keyId", policy.keyId(),
+                    "providerModel", served.modelId(), "reason", "served model has no price entry");
+            return;
+        }
+        long actualMicros = Money.costMicros(snapshot.inputTokens(), price.input().doubleValue())
+                + Money.costMicros(snapshot.outputTokens(), price.output().doubleValue())
+                + Money.costMicros(snapshot.cacheCreationTokens(), price.cacheWrite().doubleValue())
+                + Money.costMicros(snapshot.cacheReadTokens(), price.cacheRead().doubleValue());
+        // A Redis failure inside adjust is logged and counted there, never
+        // thrown: the reservation then stays standing, wrong by one estimate.
+        enforcement.adjust(policy, actualMicros);
     }
 
     private static UsageSnapshot parseLenient(byte[] completeBody) {
