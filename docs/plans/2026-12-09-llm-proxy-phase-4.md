@@ -456,3 +456,15 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
   first-request 429 with the day counter left empty, TTLs `rl=69s` /
   `budget-day=144000s`, revoke 401. Full `make deploy` re-run queued to
   exercise the post-rollout window under the settle-wait.
+- [2026-12-09] **T5b complete.** Full `make deploy` green end-to-end on
+  `1a06f27` — images built and loaded, USD registry rolled, both services
+  rolled out, `smoke-lite` green with the three enforcement legs running
+  inside a real post-rollout window (the settle-wait absorbed it; no retry
+  was consumed). Failover re-verified independently of the smoke: a live
+  `glm-5.3` request drew `attempt_failed upstreamStatus=429` from GLM and was
+  served by deepseek (`routeReason=failover`, 200, 16 output tokens) — GLM
+  was rate-limiting through the whole window and no client saw an error.
+  Acceptance: `./gradlew build` green at the final commit; `make check-sdd`
+  clean; golden 429/503 bodies and the golden-bytes body-fidelity tests green;
+  smoke green on the deployed USD registry. **Phase 4 complete** — 12 commits
+  ahead of `main`, PR not opened (owner's call).
