@@ -407,3 +407,17 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
 - [2026-12-09] T4 fix round complete: guard comment reflowed to 3 lines
   with the per-id vs per-model_id distinction stated plainly; test class
   green. Controller verification green. **T4 complete.**
+- [2026-12-09] T5a (files only, no deploy) implementer complete: overlay env
+  pair + three smoke legs with real-state assertions (burst/recovery,
+  deny-consumes-nothing via redis-cli, TTLs); `bash -n` clean, kustomize
+  render verified client-side. Review: **FAIL** — F1 (blocker): the burst's
+  exact 3/3 tally false-reds on one transport flake (curl writes `000`,
+  `wait` doesn't propagate; the leg has the highest flake surface and runs
+  exactly in the post-rollout window — the chronic-false-red mode the
+  registry row names). **Adjudication: bounded per-curl retry ONLY when no
+  HTTP status was received (≤3 attempts, distinct failure message); never
+  retry a received status — that would consume another admission and break
+  the determinism the tally exists to prove.** F2: the budget leg's single
+  curl gets the same wrapper. F3: pin the full body text with the
+  retry-after tail. N3 one-word fix folded in; N1 `--max-time 15` folded
+  into the wrapper. Fix dispatched.
