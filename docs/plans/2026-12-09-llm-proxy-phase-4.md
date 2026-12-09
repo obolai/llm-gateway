@@ -280,3 +280,44 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
   untouched and green (enforcement never rewrites the body).
 - `make smoke-lite` green including the three new legs; deploy to kind with
   the USD registry; `make check-sdd` clean.
+
+## Execution log (working state)
+
+- [2026-12-09] Dispatched. Branch `phase-4-redis-enforcement` from
+  `main@28c91b6`. Seats: controller = the planning session; implementer and
+  per-task reviewer subagents at model `sonnet` (glm-5.3 via the dispatch
+  env); final whole-branch review at `opus` (glm-5.4). Standing known-unknown:
+  one model family across author and every seat (§10 reviewer independence) —
+  recorded, not mitigated.
+- [2026-12-09] T1 implementer complete (27 tool calls, ~13 min). Output:
+  `llm.gateway.redis` — RedisClient, Resp2Client, RedisUnavailableException,
+  Resp2ClientTest; no other path touched; no conflicts reported. Controller
+  verification: full `./gradlew test` green on the branch. Review dispatched.
+- [2026-12-09] T1 review: **PASS**, all 7 pins green, suite stable ×3.
+  Dispositions — F1 (one test's intent comment runs 4 lines vs the 1–3 rule):
+  **fix dispatched** to the implementer. F2 (plan erratum): the Task-1 pin
+  says "5-element array"; correct RESP2 EVAL framing for 1 key + 3 args is 7
+  elements (EVAL script numkeys key arg×3). Code and test assert the correct
+  7-element framing; the plan's "5" is a miscount. **Ruling: code stands,
+  pin's intent (byte-exact assertion) holds; cost-if-wrong: none.** F3 (`-`
+  replies don't evict — fully framed, connection stays usable): **declined —
+  consistent with the brief**, the evict clause covers IO/protocol mismatch
+  only; documented in-code. F4 (per-read timeout, not total deadline):
+  **declined — threat model is our own in-cluster Redis**, not an adversarial
+  dribbler; total-deadline arithmetic exceeds the pinned mechanics;
+  cost-if-wrong: a pathological Redis could hold one pool permit, bounded by
+  health-probe restarts. F5 (over-eviction on unparseable `:` line):
+  **declined — errs fail-closed, lazy refill makes it free.**
+- [2026-12-09] T1 fix round F1 complete (comment-only, verified). Controller
+  final check: redis test class exit 0. Implementer's full report confirmed
+  the 7-element framing independently — both seats converged on the plan
+  erratum. **T1 complete.**
+- [2026-12-09] **Ruling 1** (pre-T2 dispatch): Task 2 pins
+  `check(KeyPolicy, String)`, which consumes the team-monthly budget — but
+  the `monthlyBudgetCents` component is scheduled in Task 3, so Task 2
+  cannot compile as sequenced (the cross-task compile sequencing registry
+  row, caught at dispatch). **Ruling: the KeyPolicy ripple — the component,
+  `StaticKeyPolicySource`/`PostgresKeyPolicySource`, and the enumerated 12
+  test constructors — moves into Task 2; Task 3 shrinks to admission wiring
+  plus the error/metric surfaces.** Cost-if-wrong: none — identical diff,
+  different task boundary.
