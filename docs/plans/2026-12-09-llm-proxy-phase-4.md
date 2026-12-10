@@ -466,5 +466,74 @@ T1 → T2 → T3 → T4 → T5 strict order. Conflict-scan rows:
   was rate-limiting through the whole window and no client saw an error.
   Acceptance: `./gradlew build` green at the final commit; `make check-sdd`
   clean; golden 429/503 bodies and the golden-bytes body-fidelity tests green;
-  smoke green on the deployed USD registry. **Phase 4 complete** — 12 commits
-  ahead of `main`, PR not opened (owner's call).
+  smoke green on the deployed USD registry. **Phase 4 complete** — PR #5
+  opened.
+- [2026-12-09] **Whole-branch review** (the opus seat dispatch scheduled, which
+  had not run when the branch finished): **3 blockers, 13 non-blockers**, all
+  three blockers verified against source by the controller before acting.
+  B1 — a team-monthly deny stranded the key's daily reservation: `check`
+  reserved daily, the team reserve denied, `RequestAdmission` refused, `forward`
+  never ran, so `adjust` — the only release path — never ran. B2 — `check` and
+  `adjust` each read `clock.instant()`, so a midnight-straddling request booked
+  on day D and refunded on D+1. B3 — `adjust` wrote both counters even when
+  only one tier had been reserved. The per-task reviews had recorded B1 as
+  "conservative, inherent" and B2 as "bounded by one estimate"; both
+  characterisations were wrong. Root cause of all three going unnoticed:
+  `FakeRedisClient` is stateless, so "daily reserved, then team denied" was
+  inexpressible.
+- [2026-12-10] **Ruling 6** (fix round 1): one two-key budget script judges
+  both dimensions and returns before any write on a deny, so a refusal consumes
+  nothing on either counter — the class javadoc's promise becomes true rather
+  than reworded; `check` stamps once and `Allowed` carries the instant so
+  `adjust` books against the counter the reservation went to; `adjust` sends
+  only counters that were reserved. Plus a stateful Redis fake, a negative-token
+  clamp, and a `centsToMicros` bound (an absurd cap overflowed to a negative,
+  which read as *unlimited*). `RedisClient` gained `evalLongs` — additive, which
+  the T1 freeze permits. Cost-if-wrong: the two-key script assumes a
+  single-instance Redis (see ruling 8).
+- [2026-12-10] **Ruling 7** (fix round 2, after the round-1 review found two
+  more blockers): plan **before** enforcing, so an unroutable request never
+  reserves — a route refusal returned 502 with the reservation stranded, the
+  same class as B1; floor both counter reads at 0, because the previously
+  deployed build had driven counters negative on mixed-cap policies and the
+  live cluster still held six such keys (flushed); `verdict` fails closed on a
+  reply code the script never writes; a negative or non-finite price is treated
+  exactly as a missing price (skip, count, reservation stands — never credit,
+  never silently bill zero); `BUDGET_ESTIMATE_MICROS` bounded at startup.
+  **Client-visible consequence:** a request that is both over a cap and
+  unroutable now answers 502 rather than 429, and an unroutable request no
+  longer consumes an rpm slot.
+- [2026-12-10] **Ruling 8** (fix round 3, the round-2 review's non-blockers):
+  the correction and the meter are nested `try { adjust } finally { meter }` so
+  neither can starve the other — a plain swap would only have moved the risk,
+  since `adjustBudget` can throw on a non-Redis path; every `INCRBY` now takes
+  the raw `ARGV` string instead of a Lua double (Redis formats a number passed
+  to `redis.call` with `%.17g`, so a large one arrives in exponent form and is
+  rejected); the estimate floor rose from 0 to 1, since 0 voids the
+  estimate-then-correct gate outright; `Allowed`'s javadoc corrected (the totals
+  are what the cap was judged against, not what a floored counter stores); the
+  two-key script's single-instance Redis requirement recorded in the class
+  javadoc — on Redis Cluster the two keys hash to different slots and every
+  capped request fails closed with `CROSSSLOT`.
+- [2026-12-10] **Ruling 9** (fix round 4, corrections to round 3): the
+  `latencyMs` argument to `meter` is hoisted above the correction — argument
+  evaluation made every usage event's latency include the Redis round trip,
+  corrupting a field phase 5/6 consumes; the estimate bound's comment now claims
+  only what is true (a sanity ceiling, not an exactness guarantee — the largest
+  expressible cap sits 992 micros below 2^53, so "1e12 leaves headroom" was
+  false); `Allowed`'s javadoc regained its unlimited-tier clause; and the price
+  guard is total — `costMicrosExact` plus `Math.addExact` detect an overflowing
+  term or a wrapped sum and route to `skipCorrection`, so a large finite rate
+  can no longer wrap negative and credit the key.
+- [2026-12-10] Known deficits carried out of the fix rounds, none blocking: no
+  test in the suite executes Lua — the stateful fake models the scripts and the
+  verbatim pins are change detectors, so a behavioural divergence between script
+  and fake would pass (the live smoke is the only real-Redis execution, and it
+  never reads `gateway_budget_adjust_failures_total`); a Redis flush mid-window
+  still resets counters (P4-8); `readIntegers` accepts a nil array as an empty
+  list rather than a protocol error, and allocates from an unvalidated wire
+  count; a null price rate would NPE the guard (unreachable through the codec);
+  `Money.MAX_CENTS`'s comment still carries the same 992-micro overstatement
+  ruling 9 corrected elsewhere; `RATE.lua` and `PEXPIRE` still pass Lua numbers
+  (far below the exponent threshold); in the both-throw case the correction's
+  exception is suppressed and never counted.
