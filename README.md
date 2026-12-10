@@ -278,11 +278,15 @@ log every behavioural change amends.
   control-plane into a Postgres ledger keyed by identity, replacing the
   gateway's estimate-then-correct counters with ledger truth.
 - **Session affinity** — keeping a session on the provider that served its
-  previous turn, so its prompt cache stays warm. The affinity key is the session
-  part of `metadata.user_id`, falling back to the virtual key; a Redis map holds
+  previous turn. The healthy path does not need it: the registry fixes one home
+  provider per model, so routing is already deterministic, and the client's model
+  choice is what decides which provider that is. It matters where that holds no
+  longer — breaker state is per replica, so the two gateways can briefly disagree
+  mid-incident, and a session that failed over would otherwise drift back the
+  moment its home starts half-closing. The affinity key is the session part of
+  `metadata.user_id`, falling back to the virtual key; a Redis map holds
   `session → home provider` under a 60-minute sliding TTL, and a failover moves
-  the home rather than dragging the session back to a provider that just failed.
-  It is a preference, never a pin.
+  the home. A preference, never a pin.
 - **Model discovery** — `GET /v1/models`, so clients can list what the gateway
   offers instead of having ids configured statically.
 - **Broader provider set** — Kimi and others, each behind the same registry,
