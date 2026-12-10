@@ -34,8 +34,9 @@ apiVersion: v1
 kind: Service
 metadata: { name: control-plane }
 spec:
-  # 31081 is a dev-cluster localhost-only mapping (kind extraPortMappings);
-  # the production seam is an internal load balancer, not a public NodePort.
+  # 31081 is a dev-cluster loopback mapping (kind extraPortMappings, pinned to
+  # 127.0.0.1 there); the production seam is an internal load balancer, not a
+  # public NodePort.
   type: NodePort
   selector: { app: control-plane }
   ports:

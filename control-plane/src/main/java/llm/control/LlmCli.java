@@ -339,11 +339,11 @@ public final class LlmCli {
 
     private static void printAdminError(AdminError e) {
         try {
-            JsonNode genie = AdminJson.MAPPER.readTree(e.body);
-            if (genie.has("error")) {
-                out("error " + e.status + " " + genie.path("error").asText()
-                        + ": " + genie.path("detail").asText());
-                out("hint: " + genie.path("hint").asText());
+            JsonNode failed = AdminJson.MAPPER.readTree(e.body);
+            if (failed.has("error")) {
+                out("error " + e.status + " " + failed.path("error").asText()
+                        + ": " + failed.path("detail").asText());
+                out("hint: " + failed.path("hint").asText());
                 return;
             }
         } catch (Exception notJson) {

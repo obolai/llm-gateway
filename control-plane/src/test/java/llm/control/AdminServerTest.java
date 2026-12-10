@@ -96,7 +96,7 @@ class AdminServerTest {
     }
 
     @Test
-    void unknownTeamIsRejectedInGenieShape() throws Exception {
+    void unknownTeamIsRejectedWithTheAdminShape() throws Exception {
         HttpResponse<String> bad = call("POST", "/keys",
                 "{\"team\":\"nope\",\"models\":[\"glm-4.6\"]}", true);
         assertEquals(404, bad.statusCode());
@@ -111,7 +111,7 @@ class AdminServerTest {
     }
 
     @Test
-    void blankModelEntryIsRejectedInGenieShape() throws Exception {
+    void blankModelEntryIsRejectedWithTheAdminShape() throws Exception {
         // A blank entry joins into "," which parses to an empty allowlist —
         // a key that authenticates but 403s on every model. Reject it here.
         String team = "blank-model-" + System.nanoTime();
@@ -142,7 +142,7 @@ class AdminServerTest {
     }
 
     @Test
-    void malformedBodyIsRejectedInGenieShape() throws Exception {
+    void malformedBodyIsRejectedWithTheAdminShape() throws Exception {
         HttpResponse<String> bad = call("POST", "/teams", "{\"name\":", true);
         assertEquals(400, bad.statusCode());
         assertTrue(bad.body().contains("\"error\"") && bad.body().contains("\"hint\""), bad.body());
