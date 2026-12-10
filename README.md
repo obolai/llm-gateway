@@ -277,15 +277,10 @@ log every behavioural change amends.
 - **Usage ledger** — usage events onto a Redis Stream, consumed by the
   control-plane into a Postgres ledger keyed by identity, replacing the
   gateway's estimate-then-correct counters with ledger truth.
-- **Session affinity** — earns its keep only once a logical model can be served
-  by more than one provider. Today the registry fixes one home per model, so the
-  provider follows from the model id the client chose and a healthy session
-  already stays put; the remaining cases are incident-sized, and one of them is
-  a cost rather than a benefit — a failover moves the session's home, so it keeps
-  receiving the fallback model after the home recovers, which the client never
-  asked for. The design holds a Redis map of `session → home provider` (keyed on
-  the session part of `metadata.user_id`, 60-minute sliding TTL) for the day that
-  choice becomes real.
+- **Session affinity** — holding a session on the provider that served its
+  previous turn. The registry already fixes one home per model, so a healthy
+  session stays put; this earns its keep only once a model can be served by more
+  than one provider.
 - **Model discovery** — `GET /v1/models`, so clients can list what the gateway
   offers instead of having ids configured statically.
 - **Broader provider set** — Kimi and others, each behind the same registry,
