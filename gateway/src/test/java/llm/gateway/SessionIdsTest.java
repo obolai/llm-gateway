@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * Session extraction from metadata.user_id (D8 affinity key). Clients have
+ * Session extraction from metadata.user_id (the affinity key). Clients have
  * shipped two shapes: a JSON object carrying session_id, and the legacy
  * flat marker string. The gateway must never log JSON punctuation from
  * either — a malformed extraction poisons grouping in the usage ledger.

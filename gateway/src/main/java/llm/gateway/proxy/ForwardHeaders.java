@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Envelope-only header handling (spec D7): strip auth and hop-by-hop headers,
+ * Envelope-only header handling: strip auth and hop-by-hop headers,
  * keep content-type and anthropic-* verbatim. The provider key is added by the
  * caller, never copied from the client.
  */

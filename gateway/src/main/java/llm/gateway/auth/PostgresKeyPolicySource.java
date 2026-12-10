@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Read-only Postgres lookup behind a 60s in-process cache (spec D4). Revocation
+ * Read-only Postgres lookup behind a 60s in-process cache. Revocation
  * visibility is bounded by the TTL — accepted by the spec; the control plane
  * is the sole writer. Cache key is the token's sha-256 (never the plaintext).
  * Expired entries are swept on each cache miss (bounding memory to active

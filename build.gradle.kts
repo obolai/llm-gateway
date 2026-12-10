@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
@@ -18,6 +19,12 @@ subprojects {
     configure<JavaPluginExtension> { toolchain { languageVersion = JavaLanguageVersion.of(26) } }
     tasks.withType<JavaCompile>().configureEach { options.release = 25 }
     tasks.withType<Test>().configureEach { useJUnitPlatform() }
+
+    // The source gates scan the module's own working directory, so the rules
+    // live once in test-shared and compile into every module's tests.
+    configure<SourceSetContainer> {
+        named("test") { java.srcDir(rootProject.file("test-shared/java")) }
+    }
 
     dependencies {
         val jacksonVersion = "2.20.0"

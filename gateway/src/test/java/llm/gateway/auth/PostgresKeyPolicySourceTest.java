@@ -108,7 +108,7 @@ class PostgresKeyPolicySourceTest {
         clock.advance(Duration.ofSeconds(30));
         assertTrue(source.lookup(CACHE_TOKEN).isPresent(), "within TTL: cached, no DB read");
 
-        // revoke behind the cache; still served until the entry expires (spec D4: 60s staleness accepted)
+        // revoke behind the cache; still served until the entry expires (60s staleness accepted)
         revokeKey();
         clock.advance(Duration.ofSeconds(31));
         assertFalse(source.lookup(CACHE_TOKEN).isPresent(), "after TTL: revocation visible");

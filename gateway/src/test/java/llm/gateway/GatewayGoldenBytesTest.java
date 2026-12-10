@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The gating test of spec D7: a request that goes through the full gateway
+ * The gating test: a request that goes through the full gateway
  * must arrive at the provider byte-identical, with auth swapped and
  * anthropic-version forwarded faithfully.
  */

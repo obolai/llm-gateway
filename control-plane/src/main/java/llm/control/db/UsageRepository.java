@@ -15,7 +15,7 @@ import java.util.Map;
 /**
  * Read side of the usage ledger: raw usage_events rows as column-name → value
  * maps (JSON-ready, ttft_ms null when no byte ever arrived). Written only by
- * the phase-6 metering consumer (D10); until then every query is a real
+ * the phase-6 metering consumer; until then every query is a real
  * SELECT over an empty table, never a fabricated answer.
  */
 public final class UsageRepository {

@@ -4,7 +4,9 @@ description: Load before writing a plan — decision-complete tasks, pins, seque
 ---
 
 **Front-matter:** `spec: <id>@<version>`, `criticality` inherited, `implementer-tier`
-(the capability assumption the plan's shape rests on).
+(the capability assumption the plan's shape rests on), `seats` (the model each seat runs
+on — implementer, per-task reviewer, whole-branch reviewer). A seat that cannot run on
+the model its plan names says so at dispatch rather than substituting silently.
 
 **Plans are decision-complete, not code-complete.** Fully specified: interfaces (names,
 signatures), exact values (constants, SQL, wire formats, strings), **pins** (each test's

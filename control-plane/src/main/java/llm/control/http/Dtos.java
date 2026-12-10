@@ -3,7 +3,7 @@ package llm.control.http;
 import java.util.List;
 import java.util.Map;
 
-/** Admin API wire records. Key hashes never appear here (D11). */
+/** Admin API wire records. Key hashes never appear here. */
 public final class Dtos {
 
     public record CreateKeyRequest(String team, List<String> models, long dailyBudgetCents, int rpmLimit) {
