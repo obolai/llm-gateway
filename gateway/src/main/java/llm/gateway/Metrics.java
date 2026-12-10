@@ -21,6 +21,21 @@ public final class Metrics {
         counters.computeIfAbsent("gateway_usage_events_total", k -> new LongAdder()).increment();
     }
 
+    /** Redis could not be asked about a key's request rate; it degraded to unlimited for that check. */
+    public void enforcementDegraded() {
+        counters.computeIfAbsent("gateway_enforcement_degraded_total", k -> new LongAdder()).increment();
+    }
+
+    /** A budget tier crossed its soft-alert utilization on an admitted request. */
+    public void budgetSoftAlert() {
+        counters.computeIfAbsent("gateway_budget_soft_alerts_total", k -> new LongAdder()).increment();
+    }
+
+    /** A post-response budget correction could not be applied to the counters. */
+    public void budgetAdjustFailure() {
+        counters.computeIfAbsent("gateway_budget_adjust_failures_total", k -> new LongAdder()).increment();
+    }
+
     public void streamsActive(boolean up) {
         activeStreams.addAndGet(up ? 1 : -1);
     }
@@ -29,6 +44,9 @@ public final class Metrics {
         StringBuilder out = new StringBuilder();
         out.append("# TYPE gateway_requests_total counter\n");
         out.append("# TYPE gateway_usage_events_total counter\n");
+        out.append("# TYPE gateway_enforcement_degraded_total counter\n");
+        out.append("# TYPE gateway_budget_soft_alerts_total counter\n");
+        out.append("# TYPE gateway_budget_adjust_failures_total counter\n");
         new TreeMap<>(counters).forEach((key, adder) ->
                 out.append(key).append(' ').append(adder.sum()).append('\n'));
         out.append("# TYPE gateway_streams_active gauge\n")

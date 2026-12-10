@@ -55,16 +55,21 @@ class ModelRegistryTest {
         assertEquals("deepseek-flash", registry.resolve("glm-5.3-flash").orElseThrow().failover());
         assertEquals("glm-5.3", registry.resolve("deepseek-v4-pro").orElseThrow().failover());
         assertEquals("glm-5.3-flash", registry.resolve("deepseek-flash").orElseThrow().failover());
-        // Aliases route to the GLM tier matching their class.
-        assertEquals("glm-5.3", registry.resolve("claude-opus-4-7").orElseThrow().modelId());
+        // Aliases route to the GLM tier matching their class — aligned with
+        // the owner's dispatch env (opus → glm-5.4, sonnet → glm-5.3).
+        assertEquals("glm-5.4", registry.resolve("claude-opus-4-7").orElseThrow().modelId());
         assertEquals("glm", registry.resolve("claude-opus-4-7").orElseThrow().provider());
+        assertEquals("glm-5.3", registry.resolve("claude-sonnet-4-6").orElseThrow().modelId());
         assertEquals("glm", registry.resolve("claude-sonnet-4-6").orElseThrow().provider());
+        assertEquals("deepseek-v4-pro", registry.resolve("glm-4.7").orElseThrow().failover());
         // Live-traffic spellings resolve case-insensitively.
         assertEquals("glm", registry.resolve("GLM-5.3-Flash").orElseThrow().provider());
-        // Prices exist per model and carry a currency.
+        // Prices exist per model and carry a currency — the book is USD-only
+        // (international reference prices, registry 2026-12-09.1).
         registry.models().keySet().forEach(id ->
                 assertTrue(registry.prices().containsKey(id), "no price for " + id));
+        registry.models().keySet().forEach(id ->
+                assertEquals("USD", registry.prices().get(id).currency(), "non-USD price for " + id));
         assertEquals("USD", registry.prices().get("deepseek-v4-pro").currency());
-        assertEquals("CNY", registry.prices().get("glm-5.3").currency());
     }
 }

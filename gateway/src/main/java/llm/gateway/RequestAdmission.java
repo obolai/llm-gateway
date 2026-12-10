@@ -10,6 +10,12 @@ import llm.gateway.body.DuplicateModelFieldException;
 import llm.gateway.body.RequestBodyTee;
 import llm.gateway.body.RequestFacts;
 import llm.gateway.body.RequestFactsParser;
+import llm.gateway.enforce.Allowed;
+import llm.gateway.enforce.BudgetExceeded;
+import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.EnforcementResult;
+import llm.gateway.enforce.EnforcementUnavailable;
+import llm.gateway.enforce.RateLimited;
 import llm.gateway.errors.AnthropicErrors;
 import llm.gateway.proxy.ForwardHeaders;
 import llm.gateway.proxy.Providers;
@@ -20,25 +26,30 @@ import llm.gateway.route.RouteRefusedException;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
  * Decides whether a request may be forwarded, and answers the client itself
  * when it may not. A request is taken in — its key identified, its body read
  * under the size cap — then read for its model, checked against the key's
- * allowlist, and routed. The first step that refuses ends the request with an
- * Anthropic-shaped answer, and nothing is forwarded.
+ * allowlist, routed, and measured against the key's rate and budget caps.
+ * The first step that refuses ends the request with an Anthropic-shaped
+ * answer, and nothing is forwarded.
  */
 final class RequestAdmission {
 
     private final KeyPolicySource authSource;
     private final ModelRegistry registry;
     private final RoutePlanner planner;
+    private final Enforcement enforcement;
 
-    RequestAdmission(KeyPolicySource authSource, ModelRegistry registry, Providers providers, Breakers breakers) {
+    RequestAdmission(KeyPolicySource authSource, ModelRegistry registry, Providers providers, Breakers breakers,
+                     Enforcement enforcement) {
         this.authSource = authSource;
         this.registry = registry;
         this.planner = new RoutePlanner(registry, providers, breakers);
+        this.enforcement = enforcement;
     }
 
     /** Takes the request in, then — once it is received — decides where it may go. */
@@ -125,6 +136,16 @@ final class RequestAdmission {
             return new Refused(RequestOutcome.rejected(exchange, 403, AnthropicErrors.permissionDenied(
                     "model " + authorizedModel + " is not allowed for this key"), "model_not_allowed", context));
         }
+        return planThenEnforce(exchange, context, received, facts);
+    }
+
+    /**
+     * Plans the hops before asking enforcement: a request that cannot be
+     * routed must never reserve anything, because the correction that would
+     * return the reservation lives behind a forward that will never happen.
+     */
+    private Admission planThenEnforce(HttpExchange exchange, RequestContext context, Received received,
+                                      RequestFacts facts) throws IOException {
         List<RouteAttempt> attempts;
         try {
             attempts = planner.plan(facts.model());
@@ -134,7 +155,54 @@ final class RequestAdmission {
             return new Refused(RequestOutcome.rejected(exchange, 502, AnthropicErrors.apiError(
                     "no provider is available to serve this model"), "route_refused", context, e));
         }
-        return new Admitted(context, received.policy(), facts, received.body(), attempts);
+        EnforcementResult verdict = enforcement.check(received.policy(), context.requestId());
+        if (!(verdict instanceof Allowed allowed)) {
+            return new Refused(refusal(exchange, verdict, context));
+        }
+        return new Admitted(context, received.policy(), facts, received.body(), attempts, allowed.reservedAt());
+    }
+
+    /**
+     * The answer for a verdict that is not an admission. The verdicts the
+     * client can act on — over its request rate, over a budget cap — answer
+     * 429; a budget counter that could not be consulted answers 503, because
+     * spend that cannot be checked must not be let through.
+     */
+    private static RequestOutcome refusal(HttpExchange exchange, EnforcementResult verdict,
+                                          RequestContext context) throws IOException {
+        if (verdict instanceof RateLimited limited) {
+            // Both the body and the header say the same seconds, rounded up:
+            // a partial second still means "not before the next one".
+            long retrySeconds = (limited.retryAfterMs() + 999) / 1000;
+            return RequestOutcome.rejected(exchange, 429, AnthropicErrors.rateLimited(
+                    "rpm limit reached for this key, retry after " + retrySeconds + "s"),
+                    "rate_limited", context, Map.of("Retry-After", Long.toString(retrySeconds)));
+        }
+        if (verdict instanceof BudgetExceeded budget) {
+            return RequestOutcome.rejected(exchange, 429,
+                    AnthropicErrors.rateLimited(capMessage(budget)), "budget_exceeded", context);
+        }
+        if (verdict instanceof EnforcementUnavailable) {
+            return RequestOutcome.rejected(exchange, 503, AnthropicErrors.overloaded(
+                    "rate limit and budget enforcement are unavailable, retry shortly"),
+                    "enforcement_unavailable", context);
+        }
+        throw new IllegalStateException("an admitted request has no refusal: " + verdict);
+    }
+
+    /**
+     * Which cap ran out, as the client reads it: the cap's dollar figure —
+     * the counters hold micro-dollars, ten thousand of them to the cent —
+     * and, for the key's own cap, when it resets.
+     */
+    private static String capMessage(BudgetExceeded budget) {
+        long cents = budget.limitMicros() / 10_000;
+        // The figure's shape is part of the interface — comma groups, dot
+        // decimals — so the locale is pinned rather than taken from the JVM.
+        String dollars = String.format(Locale.US, "%,.2f", cents / 100.0);
+        return "team-monthly".equals(budget.which())
+                ? "team monthly cap $" + dollars + " reached"
+                : "daily cap $" + dollars + " reached, resets 00:00 UTC";
     }
 
     /** The token after "Bearer " in the Authorization header, or "" when the

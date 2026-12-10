@@ -82,8 +82,8 @@ public final class PostgresKeyPolicySource implements KeyPolicySource {
 
     private Optional<KeyPolicy> query(String keyHash) throws SQLException {
         String sql = "SELECT k.id, k.team_id, t.name, k.model_allowlist, k.daily_budget_cents, "
-                + "k.rpm_limit, k.revoked_at FROM keys k JOIN teams t ON t.id = k.team_id "
-                + "WHERE k.key_hash = ?";
+                + "k.rpm_limit, t.monthly_budget_cents, k.revoked_at FROM keys k "
+                + "JOIN teams t ON t.id = k.team_id WHERE k.key_hash = ?";
         try (Connection conn = DriverManager.getConnection(url, user, password);
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, keyHash);
@@ -98,7 +98,8 @@ public final class PostgresKeyPolicySource implements KeyPolicySource {
                         .map(String::trim).filter(s -> !s.isEmpty()).toList();
                 return Optional.of(new KeyPolicy(
                         rs.getLong("id"), rs.getLong("team_id"), rs.getString("name"),
-                        allowlist, rs.getLong("daily_budget_cents"), rs.getInt("rpm_limit"), false));
+                        allowlist, rs.getLong("daily_budget_cents"), rs.getInt("rpm_limit"),
+                        rs.getLong("monthly_budget_cents"), false));
             }
         }
     }

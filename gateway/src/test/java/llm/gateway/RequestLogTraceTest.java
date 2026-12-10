@@ -5,6 +5,8 @@ import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
 import llm.gateway.auth.PolicyLookupException;
+import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.EnforcementConfig;
 import llm.gateway.errors.AnthropicErrors;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
@@ -12,6 +14,7 @@ import llm.gateway.route.Breakers;
 import llm.gateway.route.CircuitBreaker;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.FakeRedisClient;
 import llm.gateway.testsupport.Fixtures;
 import llm.gateway.testsupport.LogCapture;
 import llm.gateway.testsupport.MutableClock;
@@ -32,6 +35,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
@@ -69,7 +73,7 @@ class RequestLogTraceTest {
 
     @BeforeEach
     void registerKey() {
-        policies.put(KEY, new KeyPolicy(9, 1, "trace", List.of("*"), 0, 0, false));
+        policies.put(KEY, new KeyPolicy(9, 1, "trace", List.of("*"), 0, 0, 0, false));
     }
 
     @AfterEach
@@ -87,9 +91,14 @@ class RequestLogTraceTest {
     private void boot(Breakers breakers, KeyPolicySource authSource, Log log, ProviderConfig... providers)
             throws IOException {
         Metrics metrics = new Metrics();
+        // The keys this suite registers are unlimited, so enforcement is
+        // never asked; an unexpected call finds no scripted reply and fails
+        // the test rather than pass.
+        Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
+                Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
         gateways.add(new HttpGatewayServer(0, new MessagesHandler(authSource, Fixtures.registry(),
                 Fixtures.providers(providers), new AnthropicProviderClient(), breakers, metrics,
-                events::add, log), metrics));
+                neverAsked, events::add, log), metrics));
     }
 
     /** A fake provider answering every request with one fixed status and JSON body; closed with the test. */
@@ -336,7 +345,7 @@ class RequestLogTraceTest {
         // swapped-in provider key — is planted under a marker and searched for at
         // DEBUG. The provider is checked to have received them: not vacuous.
         String token = "sk-SENTINEL_TOKEN_9f3a";
-        policies.put(token, new KeyPolicy(9, 1, "trace", List.of("*"), 0, 0, false));
+        policies.put(token, new KeyPolicy(9, 1, "trace", List.of("*"), 0, 0, 0, false));
         FakeProvider glmFake = fake(200, SERVED);
         boot(config(glmFake, "glm", "SENTINEL_PROVIDER_KEY"));
         String body = "{\"model\":\"glm-5.3\",\"messages\":[{\"role\":\"user\",\"content\":\"SENTINEL_BODY_9f3a\"}],"

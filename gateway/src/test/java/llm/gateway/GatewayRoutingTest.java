@@ -2,11 +2,14 @@ package llm.gateway;
 
 import llm.contract.KeyPolicy;
 import llm.contract.UsageEvent;
+import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.EnforcementConfig;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.route.Breakers;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
+import llm.gateway.testsupport.FakeRedisClient;
 import llm.gateway.testsupport.Fixtures;
 import llm.gateway.testsupport.LogCapture;
 import org.junit.jupiter.api.AfterEach;
@@ -22,6 +25,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,7 +60,7 @@ class GatewayRoutingTest {
             throws IOException {
         glm = glmFake;
         deepseek = deepseekFake;
-        policies.put(STATIC_KEY, new KeyPolicy(9, 1, "routing", allowlist, 0, 0, false));
+        policies.put(STATIC_KEY, new KeyPolicy(9, 1, "routing", allowlist, 0, 0, 0, false));
         List<ProviderConfig> configs = new ArrayList<>();
         if (glmFake != null) {
             configs.add(new ProviderConfig("glm", glmFake.baseUri().resolve("/v1/messages"), "k1"));
@@ -66,10 +70,14 @@ class GatewayRoutingTest {
                     deepseekFake.baseUri().resolve("/v1/messages"), "k2"));
         }
         Metrics metrics = new Metrics();
+        // The key is unlimited, so enforcement is never asked; an unexpected
+        // call finds no scripted reply and fails the test rather than pass.
+        Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
+                Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, Fixtures.registry(),
                 Fixtures.providers(configs.toArray(new ProviderConfig[0])),
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
-                metrics, events::add, LogCapture.silent()), metrics);
+                metrics, neverAsked, events::add, LogCapture.silent()), metrics);
     }
 
     private HttpResponse<String> post(String model) throws Exception {

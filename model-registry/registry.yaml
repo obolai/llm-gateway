@@ -1,6 +1,11 @@
-# Fleet model registry. Prices are list prices per million tokens in the
-# provider's published currency — INTERNAL ACCOUNTING ONLY. Verified 2026-10-29 against
-# https://open.bigmodel.cn/api/anthropic:
+# Fleet model registry. Prices are list prices per million tokens — INTERNAL
+# ACCOUNTING ONLY. Priced 2026-12-09 at the z.ai international USD list
+# (https://docs.z.ai/guides/overview/pricing): reference prices, not invoices —
+# international list runs ≈2x the domestic CNY spend, so budget caps bind at
+# roughly half the domestic-equivalent spend (phase-4 spec 0.4 ruling);
+# invoice-true reporting is the metering phase's read-time concern. Cache is
+# priced write=input (no separate write fee; storage limited-time free).
+# Verified 2026-10-29 against https://open.bigmodel.cn/api/anthropic:
 #   - glm-5.3, glm-5.3-flash, glm-5.2, glm-4.6 accepted live (HTTP 200);
 #     glm-5v-turbo resolves but is not on the plan (429).
 #   - The 1M-context suffix "glm-5.3[1m]" / "glm-5.3-flash[1m]" is NOT
@@ -9,38 +14,44 @@
 #   - glm-5.4 accepted live (HTTP 200); "glm-5.4[1m]" and "-1m"/"-air"/
 #     "-flash" spellings are 400 code 1211 — plain id only, suffix rule above
 #     unchanged.
+# Verified 2026-12-09 against the same endpoint (glm-5.3 control alongside):
+#   - glm-4.7 accepted live (HTTP 200) — usable on the plan, unlike
+#     glm-5v-turbo.
+#   - glm-5v-turbo row removed: 429 on the plan, absent from the z.ai
+#     international price book, and glm-5.4 carries vision natively.
+#   - Aliases aligned with the owner's Claude Code model dispatch:
+#     claude-opus-4-7 → glm-5.4, claude-sonnet-4-6 → glm-5.3.
 # DeepSeek names and USD prices from the official pricing page (off-peak;
-# peak hours are exactly 2x) — names not yet verified live, no key issued:
+# peak hours are exactly 2x) — live-proven 2026-12-08: key configured,
+# glm→deepseek failover observed through the deployed gateway:
 #   https://api-docs.deepseek.com/quick_start/pricing
-# GLM CNY prices below are UNVERIFIED estimates (the official pricing page
-# renders via JS and reseller quotes diverge) — replace from the bigmodel
-# console before the ledger consumer (phase 6) reads them. glm-5.4 mirrors
-# the glm-5.3 tier pending console numbers.
-version: "2026-12-03.1"
+version: "2026-12-09.1"
 models:
   - {id: glm-5.3, provider: glm, model_id: glm-5.3, failover: deepseek-v4-pro}
   - {id: glm-5.4, provider: glm, model_id: glm-5.4, failover: deepseek-v4-pro}
   - {id: glm-5.2, provider: glm, model_id: glm-5.2, failover: deepseek-v4-pro}
   - {id: glm-5.3-flash, provider: glm, model_id: glm-5.3-flash, failover: deepseek-flash}
-  - {id: glm-5v-turbo, provider: glm, model_id: glm-5v-turbo, failover: deepseek-flash}
+  - {id: glm-4.7, provider: glm, model_id: glm-4.7, failover: deepseek-v4-pro}
   - {id: glm-4.6, provider: glm, model_id: glm-4.6, failover: deepseek-v4-pro}
   - {id: deepseek-v4-pro, provider: deepseek, model_id: deepseek-v4-pro, failover: glm-5.3}
   - {id: deepseek-flash, provider: deepseek, model_id: deepseek-flash, failover: glm-5.3-flash}
   # Aliases: Claude-family names keep Claude Code working when it picks a
-  # Claude model; each routes to the GLM tier matching its class.
-  - {id: claude-opus-4-7, provider: glm, model_id: glm-5.3, failover: deepseek-v4-pro}
-  - {id: claude-sonnet-4-6, provider: glm, model_id: glm-5.2, failover: deepseek-v4-pro}
+  # Claude model; each routes to the GLM tier matching its class — aligned
+  # 2026-12-09 with the owner's dispatch env (opus tier → glm-5.4,
+  # sonnet tier → glm-5.3).
+  - {id: claude-opus-4-7, provider: glm, model_id: glm-5.4, failover: deepseek-v4-pro}
+  - {id: claude-sonnet-4-6, provider: glm, model_id: glm-5.3, failover: deepseek-v4-pro}
 capabilities:
   glm: [streaming, tools]
   deepseek: [streaming, tools]
 prices:
-  glm-5.3:         {currency: CNY, input: 4.8, output: 16.8, cache_write: 4.8, cache_read: 0.096}
-  glm-5.4:         {currency: CNY, input: 4.8, output: 16.8, cache_write: 4.8, cache_read: 0.096}  # mirrors glm-5.3, console numbers pending
-  glm-5.2:         {currency: CNY, input: 4.8, output: 16.8, cache_write: 4.8, cache_read: 0.096}
-  glm-5.3-flash:   {currency: CNY, input: 0.8, output: 2.0, cache_write: 0.8, cache_read: 0.016}
-  glm-5v-turbo:    {currency: CNY, input: 0.8, output: 2.0, cache_write: 0.8, cache_read: 0.016}
-  glm-4.6:         {currency: CNY, input: 4.8, output: 16.8, cache_write: 4.8, cache_read: 0.096}
-  deepseek-v4-pro: {currency: USD, input: 0.66, output: 1.98, cache_write: 0.66, cache_read: 0.022}
-  deepseek-flash:  {currency: USD, input: 0.15, output: 0.60, cache_write: 0.15, cache_read: 0.003}
-  claude-opus-4-7:   {currency: CNY, input: 4.8, output: 16.8, cache_write: 4.8, cache_read: 0.096}  # mirrors glm-5.3
-  claude-sonnet-4-6: {currency: CNY, input: 4.8, output: 16.8, cache_write: 4.8, cache_read: 0.096}  # mirrors glm-5.2
+  glm-5.4:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
+  glm-5.3:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
+  glm-5.2:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
+  glm-5.3-flash:     {currency: USD, input: 0.15, output: 0.50, cache_write: 0.15, cache_read: 0.03}
+  glm-4.7:           {currency: USD, input: 0.60, output: 2.20, cache_write: 0.60, cache_read: 0.11}
+  glm-4.6:           {currency: USD, input: 0.60, output: 2.20, cache_write: 0.60, cache_read: 0.11}
+  deepseek-v4-pro:   {currency: USD, input: 0.66, output: 1.98, cache_write: 0.66, cache_read: 0.022}
+  deepseek-flash:    {currency: USD, input: 0.15, output: 0.60, cache_write: 0.15, cache_read: 0.003}
+  claude-opus-4-7:   {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}  # mirrors glm-5.4
+  claude-sonnet-4-6: {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}  # mirrors glm-5.3

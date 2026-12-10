@@ -28,7 +28,8 @@ import java.util.TreeMap;
  */
 public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry registry,
                             Map<String, ProviderConfig> providers,
-                            Map<String, String> providerUrls) {     // name → base URL, credentials stripped, sorted
+                            Map<String, String> providerUrls,     // name → base URL, credentials stripped, sorted
+                            EnforcementSettings enforcement) {
 
     public GatewayConfig {
         // Copied and sealed, in the order given: the loaded config is shared
@@ -37,7 +38,25 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
         providerUrls = Collections.unmodifiableMap(new LinkedHashMap<>(providerUrls));
     }
 
+    /**
+     * Where the admission-time rate and budget counters live, and how much
+     * one request reserves against them before the provider is called:
+     * connection values for the enforcement Redis, plus the per-request
+     * spend estimate in micro-dollars. Plain values only — the socket the
+     * client needs is the wiring's to open, not the config's.
+     */
+    public record EnforcementSettings(String redisHost, int redisPort, int redisPoolSize,
+                                      long redisReadTimeoutMs, long budgetEstimateMicros) {
+    }
+
     private static final String DEFAULT_REGISTRY_PATH = "/etc/llm/registry/registry.yaml";
+
+    /**
+     * A sanity ceiling on the per-request estimate: a million dollars for one
+     * request is a configuration mistake, not a reservation. It bounds what a
+     * deployment may set and promises nothing about the arithmetic beyond it.
+     */
+    private static final long MAX_BUDGET_ESTIMATE_MICROS = 1_000_000_000_000L;
 
     /** The ports a socket can bind. */
     private static final int MIN_PORT = 1;
@@ -59,7 +78,8 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
         log.info("starting", "port", port);
         ProviderSetup startup = providers(env, log, failures);
         ModelRegistry registry = registry(env, log, failures);
-        return new GatewayConfig(port, authSource, registry, startup.configs(), startup.urls());
+        return new GatewayConfig(port, authSource, registry, startup.configs(), startup.urls(),
+                enforcementSettings(env, failures));
     }
 
     private static int port(Map<String, String> env, StartupFailures failures) {
@@ -87,6 +107,27 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
                 env(env, "LLM_PG_URL", "jdbc:postgresql://postgres:5432/llm"),
                 env(env, "LLM_PG_USER", "postgres"),
                 password);
+    }
+
+    /**
+     * The enforcement half of startup: where the rate and budget counters
+     * live and how much a request reserves. Values are plain numbers, so a
+     * malformed one fails as any other startup failure — one line, exit 2 —
+     * rather than as a parse trace mid-boot.
+     */
+    private static EnforcementSettings enforcementSettings(Map<String, String> env, StartupFailures failures) {
+        String redisPort = env(env, "REDIS_PORT", "6379");
+        if (!isPort(redisPort)) {
+            throw failures.fail("REDIS_PORT '" + LogJson.echo(redisPort) + "' is not a port number");
+        }
+        return new EnforcementSettings(
+                env(env, "REDIS_HOST", "redis"),
+                Integer.parseInt(redisPort),
+                intSetting(env, "REDIS_POOL_SIZE", "8", 1, failures),
+                longSetting(env, "REDIS_READ_TIMEOUT_MS", "2000", 1, failures),
+                // An estimate of zero reserves nothing: every concurrent
+                // request then passes the cap and a burst overspends it ungated.
+                longSetting(env, "BUDGET_ESTIMATE_MICROS", "200000", 1, MAX_BUDGET_ESTIMATE_MICROS, failures));
     }
 
     /** The configured provider half of startup: routing configs plus the sorted base URLs. */
@@ -179,6 +220,52 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
         try {
             int port = Integer.parseInt(value);
             return port >= MIN_PORT && port <= MAX_PORT;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /** One whole-number setting an int can hold, failing startup in one line below the minimum. */
+    private static int intSetting(Map<String, String> env, String name, String fallback, int minimum,
+                                  StartupFailures failures) {
+        String value = env(env, name, fallback);
+        if (!isIntAtLeast(value, minimum)) {
+            throw failures.fail(name + " '" + LogJson.echo(value) + "' is not an integer of at least " + minimum);
+        }
+        return Integer.parseInt(value);
+    }
+
+    /** As {@link #intSetting}, for values that can outgrow an int (time and money in small units). */
+    private static long longSetting(Map<String, String> env, String name, String fallback, long minimum,
+                                    StartupFailures failures) {
+        return longSetting(env, name, fallback, minimum, Long.MAX_VALUE, failures);
+    }
+
+    /** As above, with a ceiling: a value past it fails startup exactly as one below the floor does. */
+    private static long longSetting(Map<String, String> env, String name, String fallback, long minimum,
+                                    long maximum, StartupFailures failures) {
+        String value = env(env, name, fallback);
+        if (!isLongAtLeast(value, minimum)) {
+            throw failures.fail(name + " '" + LogJson.echo(value) + "' is not an integer of at least " + minimum);
+        }
+        long parsed = Long.parseLong(value);
+        if (parsed > maximum) {
+            throw failures.fail(name + " '" + LogJson.echo(value) + "' is not an integer of at most " + maximum);
+        }
+        return parsed;
+    }
+
+    private static boolean isIntAtLeast(String value, int minimum) {
+        try {
+            return Integer.parseInt(value) >= minimum;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static boolean isLongAtLeast(String value, long minimum) {
+        try {
+            return Long.parseLong(value) >= minimum;
         } catch (NumberFormatException e) {
             return false;
         }

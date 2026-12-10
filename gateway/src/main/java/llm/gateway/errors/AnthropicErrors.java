@@ -48,4 +48,12 @@ public final class AnthropicErrors {
     public static byte[] permissionDenied(String message) {
         return error("permission_error", message);
     }
+
+    public static byte[] rateLimited(String message) {
+        return error("rate_limit_error", message);
+    }
+
+    public static byte[] overloaded(String message) {
+        return error("overloaded_error", message);
+    }
 }

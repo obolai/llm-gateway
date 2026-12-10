@@ -322,4 +322,119 @@ class GatewayConfigTest {
         assertEquals(List.of(2), exits, exits::toString);
         assertEquals("DEEPSEEK_BASE_URL is not a valid URL", failureLine().path("detail").asText());
     }
+
+    @Test
+    void enforcementSettingsDefaultToTheInClusterRedis() {
+        // Unset, the settings point where the deployed gateway finds its
+        // counters — the in-cluster Redis, a modest pool, a two-second read,
+        // a fifth of a dollar per request — each value overridable.
+        GatewayConfig config = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString()), logger(), failures());
+
+        assertEquals(new GatewayConfig.EnforcementSettings("redis", 6379, 8, 2000, 200000),
+                config.enforcement());
+
+        GatewayConfig overrides = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString(),
+                "REDIS_HOST", "redis-elsewhere",
+                "REDIS_PORT", "6380",
+                "REDIS_POOL_SIZE", "16",
+                "REDIS_READ_TIMEOUT_MS", "500",
+                "BUDGET_ESTIMATE_MICROS", "400000"), logger(), failures());
+
+        assertEquals(new GatewayConfig.EnforcementSettings("redis-elsewhere", 6380, 16, 500, 400000),
+                overrides.enforcement());
+    }
+
+    @Test
+    void malformedEnforcementSettingsFailFast() {
+        // These are plain numbers a socket or a budget rides on: a malformed
+        // one is one startup failure like any other — a single ERROR line,
+        // exit 2, the variable named — never a parse trace from mid-boot.
+        for (String[] setting : List.of(new String[] {
+                "REDIS_PORT", "not-a-port", "REDIS_PORT 'not-a-port' is not a port number"},
+                new String[] {"REDIS_POOL_SIZE", "0", "REDIS_POOL_SIZE '0' is not an integer of at least 1"},
+                new String[] {"REDIS_READ_TIMEOUT_MS", "-1",
+                        "REDIS_READ_TIMEOUT_MS '-1' is not an integer of at least 1"},
+                new String[] {"BUDGET_ESTIMATE_MICROS", "abc",
+                        "BUDGET_ESTIMATE_MICROS 'abc' is not an integer of at least 1"})) {
+            lines.clear();
+            exits.clear();
+            Map<String, String> env = env(
+                    "LLM_AUTH_MODE", "static",
+                    "GLM_API_KEY", "sk-glm-test",
+                    "REGISTRY_PATH", REGISTRY.toString(),
+                    setting[0], setting[1]);
+
+            assertThrows(IllegalStateException.class,
+                    () -> GatewayConfig.load(env, logger(), failures()));
+
+            assertEquals(List.of(2), exits, exits::toString);
+            assertEquals(setting[2], failureLine().path("detail").asText());
+        }
+    }
+
+    @Test
+    void anEstimatePastWhatTheScriptsCanTakeFailsFast() {
+        // An estimate past the sanity ceiling fails startup rather than being
+        // clamped: a million dollars for one request is a configuration
+        // mistake, and startup says so in one line.
+        for (String estimate : List.of("100000000000000", "1000000000000000")) {
+            lines.clear();
+            exits.clear();
+            Map<String, String> env = env(
+                    "LLM_AUTH_MODE", "static",
+                    "GLM_API_KEY", "sk-glm-test",
+                    "REGISTRY_PATH", REGISTRY.toString(),
+                    "BUDGET_ESTIMATE_MICROS", estimate);
+
+            assertThrows(IllegalStateException.class,
+                    () -> GatewayConfig.load(env, logger(), failures()));
+
+            assertEquals(List.of(2), exits, exits::toString);
+            assertEquals("BUDGET_ESTIMATE_MICROS '" + estimate
+                            + "' is not an integer of at most 1000000000000",
+                    failureLine().path("detail").asText());
+        }
+
+        // The bound itself is a value a deployment can still set.
+        lines.clear();
+        exits.clear();
+        GatewayConfig atBound = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString(),
+                "BUDGET_ESTIMATE_MICROS", "1000000000000"), logger(), failures());
+
+        assertEquals(1_000_000_000_000L, atBound.enforcement().budgetEstimateMicros());
+        assertTrue(exits.isEmpty(), exits::toString);
+    }
+
+    @Test
+    void anEstimateOfZeroFailsFastBecauseItVoidsTheGate() {
+        // An estimate of zero reserves nothing, so every concurrent request
+        // sees current + 0 <= limit and passes: the cap stops gating anything
+        // and a burst overspends it by N x actual. Startup refuses it.
+        for (String estimate : List.of("0", "-1")) {
+            lines.clear();
+            exits.clear();
+            Map<String, String> env = env(
+                    "LLM_AUTH_MODE", "static",
+                    "GLM_API_KEY", "sk-glm-test",
+                    "REGISTRY_PATH", REGISTRY.toString(),
+                    "BUDGET_ESTIMATE_MICROS", estimate);
+
+            assertThrows(IllegalStateException.class,
+                    () -> GatewayConfig.load(env, logger(), failures()));
+
+            assertEquals(List.of(2), exits, exits::toString);
+            assertEquals("BUDGET_ESTIMATE_MICROS '" + estimate + "' is not an integer of at least 1",
+                    failureLine().path("detail").asText());
+            assertEquals("ERROR", failureLine().path("level").asText());
+        }
+    }
 }

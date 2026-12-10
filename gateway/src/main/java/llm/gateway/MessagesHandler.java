@@ -2,10 +2,14 @@ package llm.gateway;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
+import llm.contract.KeyPolicy;
 import llm.contract.ModelRegistry;
+import llm.contract.PriceEntry;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
 import llm.gateway.body.RequestFacts;
+import llm.gateway.enforce.Enforcement;
+import llm.gateway.enforce.Money;
 import llm.gateway.errors.AnthropicErrors;
 import llm.gateway.meter.JsonUsageParser;
 import llm.gateway.meter.SseTeeParser;
@@ -25,7 +29,9 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * The /v1/messages request path: authenticate, authorize, tee, resolve the
@@ -38,9 +44,12 @@ import java.util.function.Consumer;
  * unavailable, a connection dropping mid-stream, or a response that can no
  * longer be written because the client vanished — ends with exactly one
  * emitted {@link UsageEvent} and one {@code metrics.request(status)}
- * increment. Rejections before the first provider call (unknown key, unknown
- * model, model allowlist, body limits, no configured provider) return early
- * unmetered: nothing was forwarded, so there is nothing to charge or count.
+ * increment. A key with a budget also has its reservation corrected on the
+ * same path: the flat estimate the admission took out becomes what the
+ * served model actually cost. Rejections before the first provider call
+ * (unknown key, unknown model, model allowlist, rate and budget caps, body
+ * limits, no configured provider) return early unmetered: nothing was
+ * forwarded, so there is nothing to charge or count.
  *
  * <p>However a request ends, it leaves exactly one {@code request} log line.
  * {@link #handle} writes it; {@link #serve} reports how the request ended, or
@@ -57,15 +66,19 @@ public final class MessagesHandler implements HttpHandler {
 
     private final RequestAdmission admission;
     private final ProviderForwarder forwarder;
+    private final ModelRegistry registry;
+    private final Enforcement enforcement;
     private final Metrics metrics;
     private final Consumer<UsageEvent> usageSink;
     private final Log log;
 
     public MessagesHandler(KeyPolicySource authSource, ModelRegistry registry, Providers providers,
                            ProviderClient client, Breakers breakers, Metrics metrics,
-                           Consumer<UsageEvent> usageSink, Log log) {
-        this.admission = new RequestAdmission(authSource, registry, providers, breakers);
+                           Enforcement enforcement, Consumer<UsageEvent> usageSink, Log log) {
+        this.admission = new RequestAdmission(authSource, registry, providers, breakers, enforcement);
         this.forwarder = new ProviderForwarder(client, breakers);
+        this.registry = registry;
+        this.enforcement = enforcement;
         this.metrics = metrics;
         this.usageSink = usageSink;
         this.log = log;
@@ -116,7 +129,8 @@ public final class MessagesHandler implements HttpHandler {
 
     /**
      * Forwards an admitted request, streams the provider's answer back to the
-     * client, and meters the request exactly once whatever happens on the way.
+     * client, meters the request exactly once whatever happens on the way,
+     * and corrects whatever budget the admission reserved.
      */
     private RequestOutcome forward(HttpExchange exchange, Admitted admitted, Log requestLog)
             throws IOException {
@@ -158,7 +172,17 @@ public final class MessagesHandler implements HttpHandler {
             respondQuietly(exchange, 502, AnthropicErrors.apiError("provider unreachable"));
             // snapshot stays ZERO: no bytes ever arrived from the provider.
         } finally {
-            meter(admitted, served, snapshot, status, answer.ttftMs(), elapsedMs(forwardStart));
+            // The latency is read before the correction: the usage event
+            // describes the provider, not the Redis round trip behind it.
+            long latencyMs = elapsedMs(forwardStart);
+            // The correction goes first and metering rides the finally, so a
+            // throwing sink cannot strand the reservation and a throwing
+            // correction cannot starve the meter.
+            try {
+                adjustBudget(admitted, served, snapshot, requestLog);
+            } finally {
+                meter(admitted, served, snapshot, status, answer.ttftMs(), latencyMs);
+            }
         }
         warnIfUsageUnreadable(requestLog, served, status, answer, snapshot);
         return ended(context, served, attemptsMade, status, unreachable, answer);
@@ -316,6 +340,81 @@ public final class MessagesHandler implements HttpHandler {
                 ttftMs, latencyMs, status, served.routeReason(), Instant.now(), context.requestId());
         usageSink.accept(event);
         metrics.usageEvent();
+    }
+
+    /**
+     * Corrects the budget a served request reserved: the flat estimate the
+     * admission check took out is replaced by what the response actually
+     * cost, priced per token kind under the model that served it — after a
+     * failover, that hop's prices, because its model generated the tokens.
+     * Usage of zero prices to zero, which returns the whole estimate: an
+     * abandoned request must not eat budget. The correction rides the same
+     * post-response path as the usage event, so nothing it does can reach
+     * the answer the client already has.
+     */
+    private void adjustBudget(Admitted admitted, RouteAttempt served, UsageSnapshot snapshot,
+                              Log requestLog) {
+        KeyPolicy policy = admitted.policy();
+        if (policy.dailyBudgetCents() <= 0 && policy.monthlyBudgetCents() <= 0) {
+            return; // nothing was reserved, so there is nothing to correct
+        }
+        PriceEntry price = registry.prices().get(served.modelId().toLowerCase(Locale.ROOT));
+        if (price == null) {
+            // The codec prices every registry id, not the provider-side
+            // model id this lookup keys on; skipping leaves the estimate
+            // reserved — the conservative side — and says so.
+            skipCorrection(policy, served, requestLog, "served model has no price entry");
+            return;
+        }
+        if (!billable(price)) {
+            // A rate that is negative or not finite cannot price anything: it
+            // would credit the key beyond its reservation or bill nothing at
+            // all, so it is refused exactly as a missing row is.
+            skipCorrection(policy, served, requestLog, "price row is negative or not finite");
+            return;
+        }
+        long actualMicros;
+        try {
+            actualMicros = actualMicros(snapshot, price);
+        } catch (ArithmeticException e) {
+            // A cost that does not fit a long is not a cost the counters can
+            // hold: skipping leaves the reservation standing, never a credit.
+            skipCorrection(policy, served, requestLog, "actual cost does not fit a long");
+            return;
+        }
+        // A Redis failure inside adjust is logged and counted there, never
+        // thrown: the reservation then stays standing, wrong by one estimate.
+        enforcement.adjust(policy, admitted.reservedAt(), actualMicros);
+    }
+
+    /**
+     * What the response cost under the served row: each token kind priced,
+     * then the four summed. Throws when the arithmetic cannot hold the
+     * result — an overflowing term saturates and a wrapped sum is a credit.
+     */
+    private static long actualMicros(UsageSnapshot snapshot, PriceEntry price) {
+        long input = Money.costMicrosExact(snapshot.inputTokens(), price.input().doubleValue());
+        long output = Money.costMicrosExact(snapshot.outputTokens(), price.output().doubleValue());
+        long cacheWrite = Money.costMicrosExact(snapshot.cacheCreationTokens(), price.cacheWrite().doubleValue());
+        long cacheRead = Money.costMicrosExact(snapshot.cacheReadTokens(), price.cacheRead().doubleValue());
+        return Math.addExact(Math.addExact(input, output), Math.addExact(cacheWrite, cacheRead));
+    }
+
+    /**
+     * True when every rate on the row can be billed. A negative rate would
+     * hand budget back and a rate that is not finite would bill nothing or
+     * overflow, so neither may reach the correction.
+     */
+    private static boolean billable(PriceEntry price) {
+        return Stream.of(price.input(), price.output(), price.cacheWrite(), price.cacheRead())
+                .allMatch(rate -> rate.signum() >= 0 && Double.isFinite(rate.doubleValue()));
+    }
+
+    /** Leaves the reservation standing and says why: counted, logged, and never a reason to fail the answer. */
+    private void skipCorrection(KeyPolicy policy, RouteAttempt served, Log requestLog, String reason) {
+        metrics.budgetAdjustFailure();
+        requestLog.warn("budget_adjust_failed", "keyId", policy.keyId(),
+                "providerModel", served.modelId(), "reason", reason);
     }
 
     private static UsageSnapshot parseLenient(byte[] completeBody) {
