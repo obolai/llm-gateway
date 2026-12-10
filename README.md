@@ -274,10 +274,15 @@ log every behavioural change amends.
 
 ## Roadmap
 
-- **Usage ledger** — Redis-backed spend aggregation per key and team, replacing
-  the gateway's estimate-then-correct counters with ledger truth.
-- **Session affinity** — routing follow-up turns to the provider that holds the
-  prompt cache.
+- **Usage ledger** — usage events onto a Redis Stream, consumed by the
+  control-plane into a Postgres ledger keyed by identity, replacing the
+  gateway's estimate-then-correct counters with ledger truth.
+- **Session affinity** — keeping a session on the provider that served its
+  previous turn, so its prompt cache stays warm. The affinity key is the session
+  part of `metadata.user_id`, falling back to the virtual key; a Redis map holds
+  `session → home provider` under a 60-minute sliding TTL, and a failover moves
+  the home rather than dragging the session back to a provider that just failed.
+  It is a preference, never a pin.
 - **Model discovery** — `GET /v1/models`, so clients can list what the gateway
   offers instead of having ids configured statically.
 - **Broader provider set** — Kimi and others, each behind the same registry,
