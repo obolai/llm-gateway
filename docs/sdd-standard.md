@@ -149,9 +149,8 @@ requires Jay's recorded sign-off.** Amending this standard is permanently T2.
 - **A fix round is a coherent change, not a round per finding.** Findings below a size
   floor accumulate into the next round; each round commits, so a review reads the delta
   rather than the whole uncommitted tree. A trivial finding — a wording fix, a one-line
-  correction — is disposed inline by whoever is in the tree and never spawns a seat or
-  blocks completion. The cost this removes is real: a rule that fires often and cheaply
-  was paying for a full implementer seat every time it fired.
+  correction — is fixed inline by whoever is in the tree and recorded as fixed, so it
+  never spawns its own round.
 - The **constraints lens** handed to each reviewer is a generated excerpt — the decision
   rows in scope plus the hard rules matching the diff's paths — never the whole standard.
   Progressive disclosure applies to the standard itself.
@@ -161,10 +160,8 @@ requires Jay's recorded sign-off.** Amending this standard is permanently T2.
 - Controller rulings are logged with cost-if-wrong. A ruling that dies with the working
   state was a decision made in secret.
 - **Each seat runs on the model its plan declares**, and the execution log records which
-  model produced which artifact. Naming the model per phase is what makes the
-  reviewer-independence known-unknown (§10) checkable rather than assumed: the log shows
-  when one family wrote and reviewed the same diff, and a plan can route a phase to a
-  different family when it has evidence that doing so catches something.
+  model produced which artifact, so a later reader can see when one family wrote and
+  reviewed the same diff.
 
 ## 6. Pull request standard — the route
 
