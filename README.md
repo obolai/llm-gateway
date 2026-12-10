@@ -109,6 +109,19 @@ makes real streaming and non-streaming calls, forces a GLM→DeepSeek failover w
 a DeepSeek key exists, exercises rate limiting and budgets, and revokes the key.
 The gateway answers on NodePort 30080, the admin API on 31081.
 
+**Why 30080.** Three ports are in play, and only the last is the one you type:
+
+| Layer | Gateway | Admin | Set by |
+|---|---|---|---|
+| container | 8080 | 8081 | `GATEWAY_PORT` / `LLM_ADMIN_PORT` |
+| Service | 80 | 80 | `deploy/overlays/kind/` |
+| NodePort (host) | 30080 | 31081 | same overlay, mapped by `deploy/kind.yaml` |
+
+Kubernetes confines NodePorts to 30000–32767, the band immediately below Linux's
+ephemeral port range, so a service port cannot collide with the source port of an
+outgoing connection. The host↔node mapping is fixed when the cluster is created:
+change it and the cluster has to be recreated, which discards Postgres.
+
 A provider is routable only when its key is present. `GLM_API_KEY`,
 `DEEPSEEK_API_KEY` and `MINIMAX_API_KEY` are each optional; a missing key logs one
 WARN at startup and that provider is excluded from routing.

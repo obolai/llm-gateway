@@ -9,9 +9,22 @@ snippets assume sequential pasting.
 ## 0. Prereq — cluster up with your real provider key
 
 The kind cluster maps two localhost NodePorts: 30080 (gateway) and 31081
-(control-plane admin). A cluster created before the 31081 mapping existed needs
-one `make down` first; on a cluster that already has it, `make up` simply
-refreshes the `llm-secrets` values.
+(control-plane admin). Each is the node-level port of a Service on port 80,
+which targets the container's own port — so the same traffic has three names
+depending on where you stand:
+
+| From | Gateway | Admin |
+|---|---|---|
+| the host | `127.0.0.1:30080` | `127.0.0.1:31081` |
+| inside the cluster | `gateway.llm.svc:80` | `control-plane.llm.svc:80` |
+| inside the pod | `:8080` | `:8081` |
+
+NodePorts live in 30000–32767, the band just below Linux's ephemeral port range,
+so a service port cannot collide with an outgoing connection's source port. The
+host↔node mapping is fixed at cluster creation: a cluster made before the 31081
+mapping existed needs one `make down` first, and changing the mapping means
+recreating the cluster and losing Postgres. On a cluster that already has it,
+`make up` simply refreshes the `llm-secrets` values.
 
 ```
 GLM_API_KEY=<real key> make up && make deploy
