@@ -53,7 +53,8 @@ class GatewayAuthTest {
                 Fixtures.providers(new ProviderConfig("glm",
                         fake.baseUri().resolve("/v1/messages"), "provider-key")),
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
-                metrics, neverAsked, event -> { }, LogCapture.silent()), metrics);
+                metrics, neverAsked, event -> { }, LogCapture.silent()),
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
     }
 
     private HttpResponse<String> post(String token, String model) throws Exception {

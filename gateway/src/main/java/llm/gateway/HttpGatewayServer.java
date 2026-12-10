@@ -8,14 +8,16 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
 
-/** North-edge server: /v1/messages (proxy), /healthz, /metrics. */
+/** North-edge server: /v1/messages (proxy), /v1/models (listing), /healthz, /metrics. */
 public final class HttpGatewayServer implements AutoCloseable {
 
     private final HttpServer server;
 
-    public HttpGatewayServer(int port, MessagesHandler messages, Metrics metrics) throws IOException {
+    public HttpGatewayServer(int port, MessagesHandler messages, ModelsHandler models, Metrics metrics)
+            throws IOException {
         server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/v1/messages", messages);
+        server.createContext("/v1/models", models);
         server.createContext("/healthz", exchange -> {
             byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, body.length);

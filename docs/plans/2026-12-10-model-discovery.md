@@ -82,3 +82,16 @@ the list and the routing check cannot drift apart.
 ## Execution log
 
 - [2026-12-10] Plan written; spec de-escalated to T1 at the owner's direction.
+- [2026-12-10] Implemented in one pass. `ModelsHandler`, `ModelAllowlist` (the
+  alias-authorization rule, now shared with `RequestAdmission`), the
+  `methodNotAllowed` factory, and `RequestLine.elapsedMs` (one home for the
+  line's clock, replacing `MessagesHandler`'s private copy). Seven pins, 345
+  tests green, coverage gate green.
+- [2026-12-10] **Ripple I should have enumerated first:** `HttpGatewayServer`'s
+  constructor gained a parameter, which broke ten test call sites across nine
+  files. The rule says grep for callers before changing a signature; I found
+  them by compile error instead. Cost: one compile-fail cycle, no rework.
+- [2026-12-10] Three intermittent failures appeared during the first full runs —
+  each a wrong status from an HTTP test, each passing alone. Ran six suites on
+  this branch and six on an unmodified `main` worktree: 0/6 failures on both.
+  Consistent with the recorded pre-existing suite flake, not with this change.

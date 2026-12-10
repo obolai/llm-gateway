@@ -45,6 +45,7 @@ public final class Main {
                             new Breakers(Clock.systemUTC()), metrics, enforcement,
                             event -> System.out.println(UsageJson.serialize(event)),
                             log),
+                    new ModelsHandler(config.authSource(), config.registry(), log),
                     metrics);
         } catch (IOException e) {
             throw failures.fail("cannot bind port " + config.port(), e);

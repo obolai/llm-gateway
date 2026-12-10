@@ -5,6 +5,7 @@ import llm.contract.KeyPolicy;
 import llm.contract.ModelEntry;
 import llm.contract.ModelRegistry;
 import llm.gateway.auth.KeyPolicySource;
+import llm.gateway.auth.ModelAllowlist;
 import llm.gateway.auth.PolicyLookupException;
 import llm.gateway.body.DuplicateModelFieldException;
 import llm.gateway.body.RequestBodyTee;
@@ -125,16 +126,12 @@ final class RequestAdmission {
             return new Refused(RequestOutcome.rejected(exchange, 404, AnthropicErrors.badRequest(
                     "model " + facts.model() + " is not available on this gateway"), "unknown_model", context));
         }
-        // An alias is authorized by what it serves: when its model id names
-        // another registry entry, that entry's id is what the allowlist must
-        // contain — aliases inherit their target's permission and can never
-        // widen it.
-        String authorizedModel = registry.resolve(entry.modelId()).map(ModelEntry::id)
-                .orElse(entry.id());
-        if (!received.policy().modelAllowlist().contains("*")
-                && !received.policy().modelAllowlist().contains(authorizedModel)) {
+        // An alias is authorized by what it serves, and the listing endpoint
+        // applies the same rule — one home, so the two can never disagree.
+        if (!ModelAllowlist.permits(received.policy(), registry, entry)) {
             return new Refused(RequestOutcome.rejected(exchange, 403, AnthropicErrors.permissionDenied(
-                    "model " + authorizedModel + " is not allowed for this key"), "model_not_allowed", context));
+                    "model " + ModelAllowlist.authorizedModel(registry, entry) + " is not allowed for this key"),
+                    "model_not_allowed", context));
         }
         return planThenEnforce(exchange, context, received, facts);
     }

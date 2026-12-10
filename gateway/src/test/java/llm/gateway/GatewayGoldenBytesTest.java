@@ -61,6 +61,8 @@ class GatewayGoldenBytesTest {
                         Fixtures.providers(config), new AnthropicProviderClient(),
                         new Breakers(Clock.systemUTC()), metrics, enforcement(metrics),
                         event -> { }, LogCapture.silent()),
+                new ModelsHandler(new StaticKeyPolicySource(STATIC_KEY),
+                        Fixtures.registry(), LogCapture.silent()),
                 metrics);
     }
 
@@ -73,6 +75,8 @@ class GatewayGoldenBytesTest {
                         Fixtures.providers(), new AnthropicProviderClient(),
                         new Breakers(Clock.systemUTC()), metrics, enforcement(metrics),
                         event -> { }, LogCapture.silent()),
+                new ModelsHandler(new StaticKeyPolicySource(STATIC_KEY),
+                        Fixtures.registry(), LogCapture.silent()),
                 metrics);
     }
 

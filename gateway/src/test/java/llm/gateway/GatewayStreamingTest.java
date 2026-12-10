@@ -80,7 +80,8 @@ class GatewayStreamingTest {
                 new Breakers(java.time.Clock.systemUTC()),
                 metrics,
                 neverAsked,
-                events::add, LogCapture.silent()), metrics);
+                events::add, LogCapture.silent()),
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
     }
 
     private HttpResponse<java.io.InputStream> postStream(String body) throws Exception {
