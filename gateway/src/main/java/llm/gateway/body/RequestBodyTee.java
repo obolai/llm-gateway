@@ -6,8 +6,7 @@ import java.io.InputStream;
 
 /**
  * Reads the request body once, enforcing the size cap. The returned bytes are
- * what gets forwarded — the parser works on this copy, never a re-serialization
- * (spec D7).
+ * what gets forwarded — the parser works on this copy, never a re-serialization.
  */
 public final class RequestBodyTee {
 

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Session-key extraction from metadata.user_id (D8). Clients have shipped
+ * Session-key extraction from metadata.user_id. Clients have shipped
  * two shapes: a JSON object carrying session_id, and a legacy flat string
  * with a sessionid_/session_ marker. Extraction must yield the bare id —
  * never a fragment of JSON punctuation — because the value is the grouping

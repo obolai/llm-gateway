@@ -1,12 +1,11 @@
 package llm.gateway;
 
-import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 
-/** Minimal Prometheus text-format registry — no framework (spec D3). */
+/** Minimal Prometheus text-format registry — no framework. */
 public final class Metrics {
 
     private final ConcurrentHashMap<String, LongAdder> counters = new ConcurrentHashMap<>();

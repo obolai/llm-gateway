@@ -2,12 +2,17 @@
 
 ```yaml
 id: sdd-standard
-version: 0.2
+version: 0.3
 status: approved
 criticality: t2          # gate configuration is permanently top-tier — amending this
                          # document requires the deepest review the process knows
 supersedes: none
 amendments:
+  - 0.3 — workflow tailoring at the phase-4 merge (PR #5): intent comments become
+    optional and lose their line count (§7.2); a fix round is a coherent change
+    rather than a round per finding, and trivial findings are disposed inline (§5);
+    the comment-identifier check moves from backlog to implemented (§9); each seat
+    declares the model it runs on (§3, §5).
   - 0.2 — retro harvest at the phase-3 merge (PR #2): five §8 registry rows
     from execution-log rulings 3, 6, 7, 11.
   - 0.1 — ported from genie-agent sdd-standard v0.3 (adapted: solo-team
@@ -92,7 +97,9 @@ silently rewrite a decision another change shipped.
 ## 3. Plan standard
 
 **Front-matter:** `spec: <id>@<version>`, `criticality` inherited, `implementer-tier`
-(the capability assumption the plan's shape rests on).
+(the capability assumption the plan's shape rests on), `seats` (the model each seat runs
+on — implementer, per-task reviewer, whole-branch reviewer). A seat that cannot run on
+the model its plan names says so at dispatch rather than substituting silently.
 
 **Plans are decision-complete, not code-complete.** Fully specified: interfaces (names,
 signatures), exact values (constants, SQL, wire formats, strings), **pins** (each test's
@@ -139,6 +146,12 @@ requires Jay's recorded sign-off.** Amending this standard is permanently T2.
 - Per-task gates: brief (task text + interfaces + constraints lens) → implementer →
   review against the brief → fix rounds. Findings carry dispositions: **fixed, or
   declined with a recorded reason** — an undispositioned finding blocks completion.
+- **A fix round is a coherent change, not a round per finding.** Findings below a size
+  floor accumulate into the next round; each round commits, so a review reads the delta
+  rather than the whole uncommitted tree. A trivial finding — a wording fix, a one-line
+  correction — is disposed inline by whoever is in the tree and never spawns a seat or
+  blocks completion. The cost this removes is real: a rule that fires often and cheaply
+  was paying for a full implementer seat every time it fired.
 - The **constraints lens** handed to each reviewer is a generated excerpt — the decision
   rows in scope plus the hard rules matching the diff's paths — never the whole standard.
   Progressive disclosure applies to the standard itself.
@@ -147,6 +160,11 @@ requires Jay's recorded sign-off.** Amending this standard is permanently T2.
   spec's testing expectations as written, not as the plan paraphrased them?
 - Controller rulings are logged with cost-if-wrong. A ruling that dies with the working
   state was a decision made in secret.
+- **Each seat runs on the model its plan declares**, and the execution log records which
+  model produced which artifact. Naming the model per phase is what makes the
+  reviewer-independence known-unknown (§10) checkable rather than assumed: the log shows
+  when one family wrote and reviewed the same diff, and a plan can route a phase to a
+  different family when it has evidence that doing so catches something.
 
 ## 6. Pull request standard — the route
 
@@ -173,9 +191,12 @@ Each rule states its rationale. Rationale is what teaches; history is what ages.
 1. **Comments and test intentions are self-contained** — no spec, plan, or decision
    identifiers in shipped code. The code outlives the documents; a comment that points
    at a moving document forces the reader on a hunt it should not need.
-2. **Tests state intent** — 1–3 opening lines: the behavior pinned and why the values
-   are what they are. A test whose intent must be reverse-engineered from its assertions
-   cannot be reviewed for correctness of purpose.
+2. **Intent is optional; when present it must earn its place.** A test whose name and
+   assertions already say what is pinned needs no comment. One that pins a subtle
+   invariant states why the values are what they are and what would break — in as many
+   lines as that takes. A wordy intent is tightened or cut on whether it helps, never on
+   a line count: the comments most worth keeping are the ones explaining why a wrong
+   implementation would be expensive.
 3. **Plan fixtures must run as written.** A snippet that cannot execute as printed is a
    deferred decision wearing a costume — and transcribes defects into the implementation.
 4. **Every task ends green.** A task that changes a signature sweeps every caller before
@@ -222,9 +243,10 @@ Rules live in code wherever mechanically possible — a script's rules cost zero
 context. Triage for every candidate rule: **script it, then template it, prose only as
 last resort.** Implemented today: the projection-regeneration guard (`make check-sdd` —
 the generated stage views must be byte-identical to a fresh render, or the projection is
-stale). Rule backlog, in priority order: front-matter completeness on spec/plan/PR;
-decision→task coverage (every table row lands in a task); tier floor vs. diff paths;
-fixture smoke; comment-identifier grep; intention-line presence; findings-disposition
+stale); the comment-identifier gate (no spec, plan or decision identifier in shipped or
+test sources — rules 1 and 8, which have no judgment in them). Rule backlog, in priority
+order: front-matter completeness on spec/plan/PR; decision→task coverage (every table
+row lands in a task); tier floor vs. diff paths; fixture smoke; findings-disposition
 completeness on the execution log.
 
 This document is projected into stage-scoped views (spec / plan / execute / pr /

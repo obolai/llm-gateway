@@ -6,7 +6,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.HexFormat;
 
-/** Virtual key material: generated server-side, stored and compared only as sha-256 hex (D11). */
+/** Virtual key material: generated server-side, stored and compared only as sha-256 hex. */
 public final class Keys {
 
     private static final SecureRandom RANDOM = new SecureRandom();

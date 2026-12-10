@@ -36,7 +36,7 @@ import java.util.concurrent.Executors;
  * constant-time bearer match; every mutation writes an admin_audit row before
  * the response is sent. A plaintext key crosses the wire exactly once — in the
  * 201 that returns it — and nowhere else: it is stored only as a SHA-256 hash,
- * never logged, never listed (D11).
+ * never logged, never listed.
  */
 public final class AdminServer implements AutoCloseable {
 
@@ -54,7 +54,7 @@ public final class AdminServer implements AutoCloseable {
                        KeyRepository keys, AuditRepository audit, UsageRepository usage, Log log)
             throws IOException {
         // Null when unconfigured: a blank token must not authenticate anything
-        // (fail-closed, D11 — same contract as the gateway authenticator).
+        // (fail-closed — same contract as the gateway authenticator).
         this.expectedBearer = adminToken == null || adminToken.isBlank()
                 ? null
                 : ("Bearer " + adminToken).getBytes(StandardCharsets.UTF_8);
@@ -233,7 +233,7 @@ public final class AdminServer implements AutoCloseable {
                 String.join(",", request.models()), request.dailyBudgetCents(), request.rpmLimit());
         audit.append(AUDIT_ACTOR, "key.create", "key:" + keyId,
                 detail(Map.of("keyId", keyId, "team", team.name(), "models", request.models())));
-        // The only place plaintext key material is emitted (D11); it exists in
+        // The only place plaintext key material is emitted; it exists in
         // no store and no log beyond this response.
         respond(exchange, 201, AdminJson.MAPPER.writeValueAsBytes(new CreatedKey(keyId, key)));
     }

@@ -22,7 +22,7 @@ import java.util.Map;
  * argument parsing (no frameworks), one HTTP call per command, human-readable
  * stdout. Exit codes: 0 ok, 1 error response or unreachable server, 2 usage or
  * argument error. The plaintext key is printed exactly once, from the 201 that
- * returns it, and nowhere else (D11).
+ * returns it, and nowhere else.
  */
 public final class LlmCli {
 
@@ -318,7 +318,7 @@ public final class LlmCli {
         query.append(name).append('=').append(URLEncoder.encode(value, StandardCharsets.UTF_8));
     }
 
-    /** The token rides the Authorization header, never the URL (D11). */
+    /** The token rides the Authorization header, never the URL. */
     private static JsonNode send(HttpClient http, String base, String token, String method,
                                  String pathAndQuery, String body) throws IOException, InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + pathAndQuery))

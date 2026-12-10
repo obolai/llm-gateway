@@ -7,7 +7,7 @@ import java.sql.SQLException;
 /**
  * Connection source. Per-operation connections — phase-2 volume is rare admin
  * writes plus one gateway cache-miss read per key per minute; a pool would be
- * machinery with no work to do (spec D3, no frameworks).
+ * machinery with no work to do (no frameworks).
  */
 public record Database(String url, String user, String password) {
 
