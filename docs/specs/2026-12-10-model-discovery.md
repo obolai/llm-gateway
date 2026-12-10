@@ -6,7 +6,11 @@ status: draft
 version: 0.1
 supersedes: none
 implemented-by: ""
-criticality: T2  # a new northbound contract: what a key may learn about the fleet
+criticality: T1  # de-escalated from T2 by Jay on 2026-12-10, recorded per the
+                 # floor rule: the diff is an additive read-only handler over an
+                 # in-memory registry — no money, no schema, no new auth
+                 # mechanism — and the allowlist scoping reuses the routing
+                 # predicate rather than introducing an authorization wall
 parent: 2026-10-27-llm-proxy-design@D1–D13
 approved-by: ""
 ```
