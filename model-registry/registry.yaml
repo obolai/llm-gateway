@@ -25,7 +25,15 @@
 # peak hours are exactly 2x) — live-proven 2026-12-08: key configured,
 # glm→deepseek failover observed through the deployed gateway:
 #   https://api-docs.deepseek.com/quick_start/pricing
-version: "2026-12-09.1"
+# MiniMax rows live-verified 2026-12-10 against https://api.minimax.cn/anthropic
+# (MiniMax-M4, non-stream and stream, HTTP 200): usage carries the Anthropic
+# fields, message_start reports zeros and the single message_delta carries the
+# totals, and cache_read_input_tokens IS reported — GLM never reports it.
+# The .cn platform bills CNY (¥5 / ¥20 / ¥0.30 per million); these rows carry
+# the international USD list ($0.80 / $3.10 / $0.05), which runs 10-16% above
+# the CNY rate at current FX, so caps bind slightly early — the conservative
+# direction. Invoice-true reporting is the metering phase's read-time concern.
+version: "2026-12-10.1"
 models:
   - {id: glm-5.3, provider: glm, model_id: glm-5.3, failover: deepseek-v4-pro}
   - {id: glm-5.4, provider: glm, model_id: glm-5.4, failover: deepseek-v4-pro}
@@ -41,9 +49,16 @@ models:
   # sonnet tier → glm-5.3).
   - {id: claude-opus-4-7, provider: glm, model_id: glm-5.4, failover: deepseek-v4-pro}
   - {id: claude-sonnet-4-6, provider: glm, model_id: glm-5.3, failover: deepseek-v4-pro}
+  # MiniMax is manual selection only — no failover pair, in either direction.
+  # M4 and M3.1-Flash always think, so a request carrying
+  # thinking.type="disabled" answers 400 here; an automatic failover from GLM
+  # would turn a working request into a client-visible error.
+  - {id: minimax-m4, provider: minimax, model_id: MiniMax-M4}
+  - {id: minimax-m3.1-flash, provider: minimax, model_id: MiniMax-M3.1-Flash}
 capabilities:
   glm: [streaming, tools]
   deepseek: [streaming, tools]
+  minimax: [streaming, tools]
 prices:
   glm-5.4:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
   glm-5.3:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
@@ -55,3 +70,7 @@ prices:
   deepseek-flash:    {currency: USD, input: 0.15, output: 0.60, cache_write: 0.15, cache_read: 0.003}
   claude-opus-4-7:   {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}  # mirrors glm-5.4
   claude-sonnet-4-6: {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}  # mirrors glm-5.3
+  # MiniMax international USD list; cache_write mirrors input because the
+  # provider reports no cache_creation tokens at all.
+  minimax-m4:         {currency: USD, input: 0.80, output: 3.10, cache_write: 0.80, cache_read: 0.05}
+  minimax-m3.1-flash: {currency: USD, input: 0.15, output: 0.60, cache_write: 0.15, cache_read: 0.015}

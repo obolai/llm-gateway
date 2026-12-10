@@ -69,6 +69,7 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
         Map<String, String> defaults = new LinkedHashMap<>();
         defaults.put("glm", "https://open.bigmodel.cn/api/anthropic");
         defaults.put("deepseek", "https://api.deepseek.com/anthropic");
+        defaults.put("minimax", "https://api.minimax.cn/anthropic");
         return Collections.unmodifiableMap(defaults);
     }
 
