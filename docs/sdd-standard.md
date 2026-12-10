@@ -2,12 +2,15 @@
 
 ```yaml
 id: sdd-standard
-version: 0.3
+version: 0.4
 status: approved
 criticality: t2          # gate configuration is permanently top-tier — amending this
                          # document requires the deepest review the process knows
 supersedes: none
 amendments:
+  - 0.4 — retro harvest at the phase-4 merge (PR #5): three §8 rows (stateless double,
+    TTY display format, pipe exit status), one check strengthening (rollout settle),
+    two §10 calibration notes.
   - 0.3 — workflow tailoring at the phase-4 merge (PR #5): intent comments become
     optional and lose their line count (§7.2); a fix round is a coherent change
     rather than a round per finding, and trivial findings are disposed inline (§5);
@@ -231,8 +234,11 @@ this repository actually earned in phases 0–2:
 | Two parses of one body read different occurrences of a duplicated field (auth walk vs. forward splice — authorize one model, serve another) | Boundary rejects duplicate depth-1 keys any two paths read independently; a test pins the duplicate body → 400, not first-wins |
 | Plan silently inverts a spec decision and a shipped test pins the contrary behavior — the suite stays green and testifies for the drift | Plan approval walks every decision row against the plan's task text (deviation = logged ruling or spec amendment, pre-dispatch); final review treats a contrary pin as a defect even while green |
 | Unit-heterogeneous magnitudes in one column (CNY + USD prices) silently corrupt downstream math | Every magnitude carries its unit in the schema; the codec rejects unitless values; aggregation is per-unit |
-| Environment probe selects an instance mid-rollout (terminating pod) → false red on every deploy | Smoke selects instances by lifecycle phase (Running, not terminating) after waiting for rollout readiness |
+| Environment probe selects an instance mid-rollout (terminating pod) → false red on every deploy | Smoke selects instances by lifecycle phase (Running, not terminating) after the pod set settles — every pod Ready, none terminating. `rollout status` returns before the old containers finish terminating, so readiness alone is not settled |
 | Strict end-state assertion placed where traffic sharing the environment can perturb it → chronic false reds that erode gate trust | Deterministic assertions live in the suite; the smoke version warn-and-continues and names its deterministic home |
+| Stateful collaborator behind a stateless double → the invariant under test is inexpressible and review passes green | A double for a stateful collaborator (Redis, Postgres) models the state its assertions read, or the test names what it cannot observe. Scripted-reply fakes cannot express a transition like "reserve, then deny, then correct" |
+| Assertion written against a CLI's interactive display format → the check can never pass | Assertions on CLI output run in the mode the pipeline uses (redis-cli captured output is non-TTY: use `--no-raw`, not the `(nil)` an interactive terminal prints) |
+| A pipeline's exit status is its last command's → `cmd \| tail` reports a failure as success | Any gate running a pipeline captures the real status (`set -o pipefail`, or a variable) rather than the last command's |
 
 ## 9. The scanner
 
@@ -263,6 +269,14 @@ this file. Never hand-edit a projection — edit here, re-render.
   miss. Evidence before architecture.
 - **Escape analysis**: every defect that reaches `main` maps back to the gate that
   should have caught it; the mapping feeds the registry.
+- **Weight the whole-branch seat on money paths.** Phase 4's per-task seats caught a
+  test race and a logging breach but rationalized the three money blockers as
+  trade-offs; the cross-cutting seat found all five. The finding's tier matters less
+  than whether the seat is the cross-cutting one.
+- **The controller self-checks the registry.** The ripple-enumeration row already
+  existed when a signature change broke ten call sites and was found by compile error,
+  not grep. The controller runs the §8 checks too; it does not trust that the
+  implementer did.
 - **The retro harvest**: at every merge, feed the execution log's findings into this
   standard — a registry row, a scanner rule, a template field, or a hard rule, in that
   order of preference. This document versions itself through its amendments log; the

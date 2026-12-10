@@ -13,6 +13,14 @@ description: Load at merge — the harvest into the standard, calibration, escap
   miss. Evidence before architecture.
 - **Escape analysis**: every defect that reaches `main` maps back to the gate that
   should have caught it; the mapping feeds the registry.
+- **Weight the whole-branch seat on money paths.** Phase 4's per-task seats caught a
+  test race and a logging breach but rationalized the three money blockers as
+  trade-offs; the cross-cutting seat found all five. The finding's tier matters less
+  than whether the seat is the cross-cutting one.
+- **The controller self-checks the registry.** The ripple-enumeration row already
+  existed when a signature change broke ten call sites and was found by compile error,
+  not grep. The controller runs the §8 checks too; it does not trust that the
+  implementer did.
 - **The retro harvest**: at every merge, feed the execution log's findings into this
   standard — a registry row, a scanner rule, a template field, or a hard rule, in that
   order of preference. This document versions itself through its amendments log; the
