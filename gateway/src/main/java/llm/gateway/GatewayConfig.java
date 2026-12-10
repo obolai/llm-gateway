@@ -51,6 +51,13 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
 
     private static final String DEFAULT_REGISTRY_PATH = "/etc/llm/registry/registry.yaml";
 
+    /**
+     * A sanity ceiling on the per-request estimate: a million dollars for one
+     * request is a configuration mistake, not a reservation. It bounds what a
+     * deployment may set and promises nothing about the arithmetic beyond it.
+     */
+    private static final long MAX_BUDGET_ESTIMATE_MICROS = 1_000_000_000_000L;
+
     /** The ports a socket can bind. */
     private static final int MIN_PORT = 1;
     private static final int MAX_PORT = 65535;
@@ -118,7 +125,9 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
                 Integer.parseInt(redisPort),
                 intSetting(env, "REDIS_POOL_SIZE", "8", 1, failures),
                 longSetting(env, "REDIS_READ_TIMEOUT_MS", "2000", 1, failures),
-                longSetting(env, "BUDGET_ESTIMATE_MICROS", "200000", 0, failures));
+                // An estimate of zero reserves nothing: every concurrent
+                // request then passes the cap and a burst overspends it ungated.
+                longSetting(env, "BUDGET_ESTIMATE_MICROS", "200000", 1, MAX_BUDGET_ESTIMATE_MICROS, failures));
     }
 
     /** The configured provider half of startup: routing configs plus the sorted base URLs. */
@@ -229,11 +238,21 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
     /** As {@link #intSetting}, for values that can outgrow an int (time and money in small units). */
     private static long longSetting(Map<String, String> env, String name, String fallback, long minimum,
                                     StartupFailures failures) {
+        return longSetting(env, name, fallback, minimum, Long.MAX_VALUE, failures);
+    }
+
+    /** As above, with a ceiling: a value past it fails startup exactly as one below the floor does. */
+    private static long longSetting(Map<String, String> env, String name, String fallback, long minimum,
+                                    long maximum, StartupFailures failures) {
         String value = env(env, name, fallback);
         if (!isLongAtLeast(value, minimum)) {
             throw failures.fail(name + " '" + LogJson.echo(value) + "' is not an integer of at least " + minimum);
         }
-        return Long.parseLong(value);
+        long parsed = Long.parseLong(value);
+        if (parsed > maximum) {
+            throw failures.fail(name + " '" + LogJson.echo(value) + "' is not an integer of at most " + maximum);
+        }
+        return parsed;
     }
 
     private static boolean isIntAtLeast(String value, int minimum) {

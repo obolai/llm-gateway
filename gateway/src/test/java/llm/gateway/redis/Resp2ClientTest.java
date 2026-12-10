@@ -102,6 +102,46 @@ class Resp2ClientTest {
     }
 
     @Test
+    void anArrayReplyComesBackAsItsIntegers() throws Exception {
+        // The budget script answers an array — a verdict code and the two
+        // totals — so every element has to come back, in order.
+        server = FakeRedis.start(FakeRedis.fixedReplies("*3\r\n:0\r\n:250000\r\n:1400000\r\n"));
+
+        assertEquals(List.of(0L, 250_000L, 1_400_000L),
+                newClient(1).evalLongs(SCRIPT, List.of(), List.of()));
+    }
+
+    @Test
+    void anArrayReplyToAnIntegerCallIsAProtocolError() throws Exception {
+        // The other channel reads one integer: an array behind it leaves the
+        // socket out of frame, so it must fail rather than read an element.
+        server = FakeRedis.start(FakeRedis.fixedReplies("*1\r\n:1\r\n"));
+
+        assertThrows(RedisUnavailableException.class,
+                () -> newClient(1).evalLong(SCRIPT, List.of(), List.of()));
+    }
+
+    @Test
+    void anIntegerReplyToAnArrayCallIsAProtocolError() throws Exception {
+        // A script that answers one integer where an array was promised
+        // breaks the contract; it is not a one-element array.
+        server = FakeRedis.start(FakeRedis.fixedReplies(":1\r\n"));
+
+        assertThrows(RedisUnavailableException.class,
+                () -> newClient(1).evalLongs(SCRIPT, List.of(), List.of()));
+    }
+
+    @Test
+    void aNonIntegerArrayElementIsAProtocolError() throws Exception {
+        // An element that is not an integer leaves the rest of the reply
+        // unread, so it must fail rather than hand back a partial list.
+        server = FakeRedis.start(FakeRedis.fixedReplies("*2\r\n:0\r\n$3\r\nfoo\r\n"));
+
+        assertThrows(RedisUnavailableException.class,
+                () -> newClient(1).evalLongs(SCRIPT, List.of(), List.of()));
+    }
+
+    @Test
     void anErrorReplySurfacesTheServersOwnMessage() throws Exception {
         // A `-` line is Redis reporting a command-level failure; the exception
         // must carry that text so logs show the server's reason, not a generic

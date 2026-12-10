@@ -17,11 +17,11 @@ import java.util.concurrent.Semaphore;
 /**
  * Blocking RESP2 client over a fixed pool of plain sockets. The gateway only
  * runs Lua scripts and liveness probes against Redis, so replies are parsed
- * strictly as the integer and status types those commands produce; any other
- * reply type, broken framing, or I/O failure closes that socket and surfaces
- * as {@link RedisUnavailableException}. A dropped slot is simply reconnected
- * by its next borrower, so the pool refills lazily. Reads are plain blocking
- * calls, which sit well on virtual threads.
+ * strictly as the integer, integer-array and status types those commands
+ * produce; any other reply type, broken framing, or I/O failure closes that
+ * socket and surfaces as {@link RedisUnavailableException}. A dropped slot is
+ * simply reconnected by its next borrower, so the pool refills lazily. Reads
+ * are plain blocking calls, which sit well on virtual threads.
  */
 public final class Resp2Client implements RedisClient {
 
@@ -30,8 +30,8 @@ public final class Resp2Client implements RedisClient {
 
     private static final byte[] CRLF = {'\r', '\n'};
 
-    /** The reply shapes this client consumes: an integer, or PONG for the probe. */
-    private enum Reply { INTEGER, PONG }
+    /** The reply shapes this client consumes: one integer, an array of them, or PONG for the probe. */
+    private enum Reply { INTEGER, INTEGERS, PONG }
 
     private final String host;
     private final int port;
@@ -59,13 +59,12 @@ public final class Resp2Client implements RedisClient {
 
     @Override
     public long evalLong(String script, List<String> keys, List<String> args) {
-        List<String> argv = new ArrayList<>(3 + keys.size() + args.size());
-        argv.add("EVAL");
-        argv.add(script);
-        argv.add(Integer.toString(keys.size()));
-        argv.addAll(keys);
-        argv.addAll(args);
-        return exchange(argv, Reply.INTEGER);
+        return exchange(argvOf(script, keys, args), Reply.INTEGER).getFirst();
+    }
+
+    @Override
+    public List<Long> evalLongs(String script, List<String> keys, List<String> args) {
+        return exchange(argvOf(script, keys, args), Reply.INTEGERS);
     }
 
     @Override
@@ -73,8 +72,19 @@ public final class Resp2Client implements RedisClient {
         exchange(List.of("PING"), Reply.PONG);
     }
 
+    /** The EVAL command line: the verb, the script, the key count, then keys and arguments. */
+    private static List<String> argvOf(String script, List<String> keys, List<String> args) {
+        List<String> argv = new ArrayList<>(3 + keys.size() + args.size());
+        argv.add("EVAL");
+        argv.add(script);
+        argv.add(Integer.toString(keys.size()));
+        argv.addAll(keys);
+        argv.addAll(args);
+        return argv;
+    }
+
     /** One borrow-send-read cycle on one pooled slot. */
-    private long exchange(List<String> argv, Reply expected) {
+    private List<Long> exchange(List<String> argv, Reply expected) {
         int slot = borrowSlot();
         try {
             Socket socket = pool[slot];
@@ -146,7 +156,7 @@ public final class Resp2Client implements RedisClient {
      * everything unreadable throws {@link IOException} for the caller's
      * evict-and-wrap path.
      */
-    private static long readReply(InputStream in, Reply expected) throws IOException {
+    private static List<Long> readReply(InputStream in, Reply expected) throws IOException {
         int type = in.read();
         if (type == -1) {
             throw new IOException("connection closed before a reply");
@@ -155,20 +165,43 @@ public final class Resp2Client implements RedisClient {
         return switch (type) {
             case ':' -> {
                 if (expected != Reply.INTEGER) {
-                    throw mismatch("integer", payload);
+                    throw mismatch(expected == Reply.PONG ? "PONG" : "array", payload);
                 }
-                yield Long.parseLong(payload);
+                yield List.of(Long.parseLong(payload));
             }
             case '+' -> {
                 if (expected == Reply.PONG && "PONG".equals(payload)) {
-                    yield 0L;
+                    yield List.of(0L);
                 }
                 throw mismatch(expected == Reply.PONG ? "PONG" : "integer", payload);
             }
             case '-' -> throw new RedisUnavailableException("redis error reply: " + payload, null);
-            case '$', '*' -> throw mismatch("integer", payload);
+            case '*' -> {
+                if (expected != Reply.INTEGERS) {
+                    throw mismatch("integer", payload);
+                }
+                yield readIntegers(in, Integer.parseInt(payload));
+            }
+            case '$' -> throw mismatch(expected == Reply.INTEGERS ? "array" : "integer", payload);
             default -> throw mismatch("integer", (char) type + payload);
         };
+    }
+
+    /** The elements of an array reply; anything but an integer leaves the socket out of frame. */
+    private static List<Long> readIntegers(InputStream in, int count) throws IOException {
+        List<Long> values = new ArrayList<>(Math.max(count, 0));
+        for (int i = 0; i < count; i++) {
+            int type = in.read();
+            if (type == -1) {
+                throw new IOException("connection closed inside an array reply");
+            }
+            String payload = readLine(in);
+            if (type != ':') {
+                throw mismatch("integer", (char) type + payload);
+            }
+            values.add(Long.parseLong(payload));
+        }
+        return List.copyOf(values);
     }
 
     private static IOException mismatch(String expected, String actual) {

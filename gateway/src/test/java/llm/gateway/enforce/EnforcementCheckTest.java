@@ -47,31 +47,31 @@ class EnforcementCheckTest {
 
         EnforcementResult result = enforcement(redis).check(policy(0, 0, 0), REQUEST_ID);
 
-        assertEquals(new Allowed(0, 0, 0, 0), result);
+        assertEquals(new Allowed(0, 0, 0, 0, CLOCK.instant()), result);
         assertEquals(List.of(), redis.calls());
     }
 
     @Test
     void cappedPolicySendsExactScriptsKeysAndArguments() {
-        // Every dimension is one call with fully determined coordinates:
-        // keys carry the key id and the fixed clock's UTC day/month stamps,
-        // arguments the estimate, the cap in micros, and the TTLs.
-        FakeRedisClient redis =
-                new FakeRedisClient(List.of(0L, 250_000L, 1_400_000L), Set.of());
+        // Every dimension is one call with fully determined coordinates: the
+        // rate window on its own key, then both budget counters in a single
+        // call carrying the estimate, both caps and both TTLs.
+        FakeRedisClient redis = new FakeRedisClient(List.of(0L),
+                List.of(List.of(0L, 250_000L, 1_400_000L)), Set.of());
 
         EnforcementResult result =
                 enforcement(redis).check(policy(60, 500, 10_000), REQUEST_ID);
 
-        assertEquals(new Allowed(250_000, 5_000_000, 1_400_000, 100_000_000), result);
+        assertEquals(new Allowed(250_000, 5_000_000, 1_400_000, 100_000_000, CLOCK.instant()), result);
         List<FakeRedisClient.Call> calls = redis.calls();
-        assertEquals(3, calls.size());
+        assertEquals(2, calls.size());
         assertEquals(List.of("rl:" + KEY_ID), calls.get(0).keys());
         assertEquals(List.of(String.valueOf(CLOCK.millis()), "60000", "60", REQUEST_ID),
                 calls.get(0).args());
-        assertEquals(List.of("budget:" + KEY_ID + ":20261209"), calls.get(1).keys());
-        assertEquals(List.of("200000", "5000000", "144000000"), calls.get(1).args());
-        assertEquals(List.of("budget:team:" + TEAM_ID + ":202612"), calls.get(2).keys());
-        assertEquals(List.of("200000", "100000000", "3456000000"), calls.get(2).args());
+        assertEquals(List.of("budget:" + KEY_ID + ":20261209", "budget:team:" + TEAM_ID + ":202612"),
+                calls.get(1).keys());
+        assertEquals(List.of("200000", "5000000", "100000000", "144000000", "3456000000"),
+                calls.get(1).args());
     }
 
     @Test
@@ -94,16 +94,35 @@ class EnforcementCheckTest {
                 return 0
                 """;
         String budgetCheck = """
-                -- BUDGET_CHECK.lua   KEYS[1]=counter  ARGV: estimate_micros, limit_micros(<=0 = unlimited), ttl_ms
-                -- returns -1 on deny, else the new total (>= 0); a denied request consumes nothing
-                local current = tonumber(redis.call('GET', KEYS[1]) or '0')
-                local nxt = current + tonumber(ARGV[1])
-                if tonumber(ARGV[2]) > 0 and nxt > tonumber(ARGV[2]) then return -1 end
-                redis.call('INCRBY', KEYS[1], tonumber(ARGV[1]))
-                redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[3]))
-                return nxt
+                -- BUDGET_CHECK.lua   KEYS[1]=key day, KEYS[2]=team month  ARGV: estimate, key_limit, team_limit, day_ttl, month_ttl
+                -- replies {0, key_total, team_total} on allow, {-1,0,0} on a key deny, {-2,0,0} on a team deny
+                -- a tier whose limit is 0 is unlimited: never read, never written; a deny writes nothing
+                -- both reads floor at 0, so a counter a past build drove negative grants no credit; writes are untouched
+                -- INCRBY takes ARGV[1] raw: a Lua number is formatted %.17g and a large one arrives in exponent form
+                local estimate = tonumber(ARGV[1])
+                local key_limit = tonumber(ARGV[2])
+                local team_limit = tonumber(ARGV[3])
+                local key_total = 0
+                local team_total = 0
+                if key_limit > 0 then
+                  key_total = math.max(0, tonumber(redis.call('GET', KEYS[1]) or '0')) + estimate
+                  if key_total > key_limit then return {-1, 0, 0} end
+                end
+                if team_limit > 0 then
+                  team_total = math.max(0, tonumber(redis.call('GET', KEYS[2]) or '0')) + estimate
+                  if team_total > team_limit then return {-2, 0, 0} end
+                end
+                if key_limit > 0 then
+                  redis.call('INCRBY', KEYS[1], ARGV[1])
+                  redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[4]))
+                end
+                if team_limit > 0 then
+                  redis.call('INCRBY', KEYS[2], ARGV[1])
+                  redis.call('PEXPIRE', KEYS[2], tonumber(ARGV[5]))
+                end
+                return {0, key_total, team_total}
                 """;
-        FakeRedisClient redis = new FakeRedisClient(List.of(0L, 0L), Set.of());
+        FakeRedisClient redis = new FakeRedisClient(List.of(0L), List.of(List.of(0L, 0L, 0L)), Set.of());
 
         enforcement(redis).check(policy(10, 100, 0), REQUEST_ID);
 
@@ -133,7 +152,7 @@ class EnforcementCheckTest {
 
         EnforcementResult result = enforcement(redis).check(policy(120, 0, 0), REQUEST_ID);
 
-        assertEquals(new Allowed(0, 0, 0, 0), result);
+        assertEquals(new Allowed(0, 0, 0, 0, CLOCK.instant()), result);
         assertEquals(1, redis.calls().size());
     }
 
@@ -142,7 +161,7 @@ class EnforcementCheckTest {
         // A denial reports which cap ran out and its size in micros, so the
         // caller can name the dollar figure; the -1 reply path is the one
         // that consumed nothing.
-        FakeRedisClient redis = new FakeRedisClient(List.of(-1L), Set.of());
+        FakeRedisClient redis = new FakeRedisClient(List.of(), List.of(List.of(-1L, 0L, 0L)), Set.of());
 
         EnforcementResult result = enforcement(redis).check(policy(0, 100, 0), REQUEST_ID);
 
@@ -151,33 +170,36 @@ class EnforcementCheckTest {
     }
 
     @Test
-    void teamDenySurfacesAfterTheDailyReservation() {
-        // The key's day is checked before the team's month, so a team
-        // denial is a second call whose reply is -1.
-        FakeRedisClient redis = new FakeRedisClient(List.of(60_000L, -1L), Set.of());
+    void teamDenySurfacesFromTheSameCall() {
+        // Both counters are judged in one call, so the team's denial is a
+        // verdict code in its reply — not a second roundtrip that would
+        // leave the key's day already reserved.
+        FakeRedisClient redis = new FakeRedisClient(List.of(), List.of(List.of(-2L, 0L, 0L)), Set.of());
 
         EnforcementResult result = enforcement(redis).check(policy(0, 100, 250), REQUEST_ID);
 
         assertEquals(new BudgetExceeded("team-monthly", 2_500_000), result);
-        assertEquals(2, redis.calls().size());
+        assertEquals(1, redis.calls().size());
     }
 
     @Test
     void keyJustBelowEightyPercentStaysSilent() {
         // 799,900 of a 1,000,000 cap is 79.99%: the alert exists to give
         // headroom before refusals, so it must not fire early.
-        FakeRedisClient redis = new FakeRedisClient(List.of(799_900L), Set.of());
+        FakeRedisClient redis =
+                new FakeRedisClient(List.of(), List.of(List.of(0L, 799_900L, 0L)), Set.of());
 
         EnforcementResult result = enforcement(redis).check(policy(0, 100, 0), REQUEST_ID);
 
-        assertEquals(new Allowed(799_900, 1_000_000, 0, 0), result);
+        assertEquals(new Allowed(799_900, 1_000_000, 0, 0, CLOCK.instant()), result);
         assertEquals(0, counter(metrics.render(), "gateway_budget_soft_alerts_total"));
     }
 
     @Test
     void keyAtExactlyEightyPercentAlertsOnce() {
         // 800,000 × 10 = 1,000,000 × 8: the boundary itself alerts, once.
-        FakeRedisClient redis = new FakeRedisClient(List.of(800_000L), Set.of());
+        FakeRedisClient redis =
+                new FakeRedisClient(List.of(), List.of(List.of(0L, 800_000L, 0L)), Set.of());
 
         enforcement(redis).check(policy(0, 100, 0), REQUEST_ID);
 
@@ -187,7 +209,8 @@ class EnforcementCheckTest {
     @Test
     void teamAtExactlyEightyPercentAlertsOnce() {
         // The team tier has its own threshold against its own cap.
-        FakeRedisClient redis = new FakeRedisClient(List.of(800_000L), Set.of());
+        FakeRedisClient redis =
+                new FakeRedisClient(List.of(), List.of(List.of(0L, 0L, 800_000L)), Set.of());
 
         enforcement(redis).check(policy(0, 0, 100), REQUEST_ID);
 
@@ -197,7 +220,8 @@ class EnforcementCheckTest {
     @Test
     void bothTiersCrossingEightyPercentAlertTwice() {
         // One line and one counter increment per qualifying tier.
-        FakeRedisClient redis = new FakeRedisClient(List.of(800_000L, 800_000L), Set.of());
+        FakeRedisClient redis =
+                new FakeRedisClient(List.of(), List.of(List.of(0L, 800_000L, 800_000L)), Set.of());
 
         enforcement(redis).check(policy(0, 100, 100), REQUEST_ID);
 
@@ -209,11 +233,12 @@ class EnforcementCheckTest {
         // A lost limiter must not become an outage: the rpm call throws,
         // the request is counted as degraded, and the budgets — reachable
         // here — still gate it, so it is admitted with its reservation.
-        FakeRedisClient redis = new FakeRedisClient(List.of(250_000L), Set.of("rl:"));
+        FakeRedisClient redis = new FakeRedisClient(List.of(), List.of(List.of(0L, 250_000L, 0L)),
+                Set.of("rl:"));
 
         EnforcementResult result = enforcement(redis).check(policy(60, 100, 0), REQUEST_ID);
 
-        assertEquals(new Allowed(250_000, 1_000_000, 0, 0), result);
+        assertEquals(new Allowed(250_000, 1_000_000, 0, 0, CLOCK.instant()), result);
         assertEquals(2, redis.calls().size());
         assertEquals(1, counter(metrics.render(), "gateway_enforcement_degraded_total"));
     }
@@ -233,6 +258,34 @@ class EnforcementCheckTest {
     }
 
     @Test
+    void aReplyTheScriptNeverWritesFailsClosed() {
+        // A reply of the wrong shape carries no verdict, and spend that
+        // cannot be checked must not be admitted on a guess.
+        FakeRedisClient redis = new FakeRedisClient(List.of(), List.of(List.of(0L)), Set.of());
+
+        EnforcementResult result = enforcement(redis).check(policy(0, 100, 0), REQUEST_ID);
+
+        EnforcementUnavailable unavailable = assertInstanceOf(EnforcementUnavailable.class, result);
+        assertEquals("redis unavailable", unavailable.cause());
+    }
+
+    @Test
+    void aVerdictCodeTheScriptNeverWritesFailsClosed() {
+        // The same rule for the one field that carries the verdict: the
+        // script answers 0, -1 or -2 and nothing else, so a -3 — or any
+        // other code — is no verdict at all. Admitting it would spend a cap
+        // that was never judged.
+        for (long code : List.of(-3L, 1L)) {
+            FakeRedisClient redis = new FakeRedisClient(List.of(), List.of(List.of(code, 0L, 0L)), Set.of());
+
+            EnforcementResult result = enforcement(redis).check(policy(0, 100, 0), REQUEST_ID);
+
+            EnforcementUnavailable unavailable = assertInstanceOf(EnforcementUnavailable.class, result);
+            assertEquals("redis unavailable", unavailable.cause());
+        }
+    }
+
+    @Test
     void rateOnlyPolicyWithRedisDownStillAdmits() {
         // The degradation split's third leg: no budgets exist, so an
         // unreachable limiter degrades to unlimited and nothing else
@@ -241,7 +294,7 @@ class EnforcementCheckTest {
 
         EnforcementResult result = enforcement(redis).check(policy(120, 0, 0), REQUEST_ID);
 
-        assertEquals(new Allowed(0, 0, 0, 0), result);
+        assertEquals(new Allowed(0, 0, 0, 0, CLOCK.instant()), result);
         assertEquals(1, redis.calls().size());
         assertEquals(1, counter(metrics.render(), "gateway_enforcement_degraded_total"));
     }

@@ -145,7 +145,7 @@ class GatewayEnforcementTest {
         // A cap that ran out names its dollar figure — comma-grouped, two
         // decimals — and says when the day resets. The cap here is 1,234,567
         // cents so the grouping is part of what is pinned.
-        boot(dailyKey(1_234_567), new FakeRedisClient(List.of(-1L), Set.of()));
+        boot(dailyKey(1_234_567), new FakeRedisClient(List.of(), List.of(List.of(-1L, 0L, 0L)), Set.of()));
 
         HttpResponse<byte[]> denied = post();
 
@@ -163,7 +163,7 @@ class GatewayEnforcementTest {
         // The team's monthly cap names its dollar figure too; it resets with
         // the month, so the message carries no reset time.
         boot(new KeyPolicy(9, 1, "enforcement", List.of("*"), 0, 0, 500, false),
-                new FakeRedisClient(List.of(-1L), Set.of()));
+                new FakeRedisClient(List.of(), List.of(List.of(-2L, 0L, 0L)), Set.of()));
 
         HttpResponse<byte[]> denied = post();
 

@@ -3,11 +3,14 @@ package llm.gateway.enforce;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Pins for the micro-USD arithmetic every counter depends on: cents
- * convert by a fixed 10,000, and token cost is tokens times the
- * per-million price, rounded to the nearest micro.
+ * convert by a fixed 10,000, token cost is tokens times the per-million
+ * price rounded to the nearest micro, and neither a negative token count
+ * nor an absurd cap can turn a charge into a credit or a cap into no cap.
  */
 class MoneyTest {
 
@@ -41,5 +44,48 @@ class MoneyTest {
         // below half rounds down (0.3 → 0).
         assertEquals(1, Money.costMicros(1, 0.50));
         assertEquals(0, Money.costMicros(3, 0.10));
+    }
+
+    @Test
+    void negativeTokenCountsCannotBecomeACredit() {
+        // A provider that reports a negative count must not hand budget back:
+        // the correction subtracts what the response cost, so a negative
+        // count would credit spend nobody made.
+        assertEquals(0, Money.costMicros(-1_000_000, 2.0));
+        assertEquals(0, Money.costMicros(-1, 1.40));
+    }
+
+    @Test
+    void aHugeCapStillConvertsExactly() {
+        // A million dollars a day is far from absurd and must come out exact.
+        assertEquals(1_000_000_000_000L, Money.centsToMicros(100_000_000));
+    }
+
+    @Test
+    void absurdCentsClampToTheLargestExpressibleCap() {
+        // Past the largest cap the counters can hold the multiplication
+        // overflows to a negative, and a negative limit reads as unlimited —
+        // the opposite of what was asked for.
+        long micros = Money.centsToMicros(Long.MAX_VALUE);
+
+        assertEquals(9_007_199_254_740_000L, micros);
+        assertTrue(micros > 0, () -> "an absurd cap must stay a cap, was " + micros);
+    }
+
+    @Test
+    void theExactFormPricesWhatTheRoundedFormPrices() {
+        // The guard must not change what a billable term costs: it refuses
+        // only the terms that cannot be held.
+        assertEquals(1_400_000, Money.costMicrosExact(1_000_000, 1.40));
+        assertEquals(0, Money.costMicrosExact(-1_000_000, 2.0));
+    }
+
+    @Test
+    void aCostThatDoesNotFitALongIsRefusedRatherThanSaturated() {
+        // A finite rate can still price a term past what a long holds: the
+        // rounded product saturates there, and a correction summing four of
+        // them wraps into a credit. The exact form refuses instead.
+        assertThrows(ArithmeticException.class, () -> Money.costMicrosExact(1_000_000, 1e19));
+        assertThrows(ArithmeticException.class, () -> Money.costMicrosExact(Long.MAX_VALUE, 2.0));
     }
 }

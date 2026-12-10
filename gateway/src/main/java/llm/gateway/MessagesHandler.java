@@ -31,6 +31,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * The /v1/messages request path: authenticate, authorize, tee, resolve the
@@ -171,8 +172,17 @@ public final class MessagesHandler implements HttpHandler {
             respondQuietly(exchange, 502, AnthropicErrors.apiError("provider unreachable"));
             // snapshot stays ZERO: no bytes ever arrived from the provider.
         } finally {
-            meter(admitted, served, snapshot, status, answer.ttftMs(), elapsedMs(forwardStart));
-            adjustBudget(admitted, served, snapshot, requestLog);
+            // The latency is read before the correction: the usage event
+            // describes the provider, not the Redis round trip behind it.
+            long latencyMs = elapsedMs(forwardStart);
+            // The correction goes first and metering rides the finally, so a
+            // throwing sink cannot strand the reservation and a throwing
+            // correction cannot starve the meter.
+            try {
+                adjustBudget(admitted, served, snapshot, requestLog);
+            } finally {
+                meter(admitted, served, snapshot, status, answer.ttftMs(), latencyMs);
+            }
         }
         warnIfUsageUnreadable(requestLog, served, status, answer, snapshot);
         return ended(context, served, attemptsMade, status, unreachable, answer);
@@ -353,18 +363,58 @@ public final class MessagesHandler implements HttpHandler {
             // The codec prices every registry id, not the provider-side
             // model id this lookup keys on; skipping leaves the estimate
             // reserved — the conservative side — and says so.
-            metrics.budgetAdjustFailure();
-            requestLog.warn("budget_adjust_failed", "keyId", policy.keyId(),
-                    "providerModel", served.modelId(), "reason", "served model has no price entry");
+            skipCorrection(policy, served, requestLog, "served model has no price entry");
             return;
         }
-        long actualMicros = Money.costMicros(snapshot.inputTokens(), price.input().doubleValue())
-                + Money.costMicros(snapshot.outputTokens(), price.output().doubleValue())
-                + Money.costMicros(snapshot.cacheCreationTokens(), price.cacheWrite().doubleValue())
-                + Money.costMicros(snapshot.cacheReadTokens(), price.cacheRead().doubleValue());
+        if (!billable(price)) {
+            // A rate that is negative or not finite cannot price anything: it
+            // would credit the key beyond its reservation or bill nothing at
+            // all, so it is refused exactly as a missing row is.
+            skipCorrection(policy, served, requestLog, "price row is negative or not finite");
+            return;
+        }
+        long actualMicros;
+        try {
+            actualMicros = actualMicros(snapshot, price);
+        } catch (ArithmeticException e) {
+            // A cost that does not fit a long is not a cost the counters can
+            // hold: skipping leaves the reservation standing, never a credit.
+            skipCorrection(policy, served, requestLog, "actual cost does not fit a long");
+            return;
+        }
         // A Redis failure inside adjust is logged and counted there, never
         // thrown: the reservation then stays standing, wrong by one estimate.
-        enforcement.adjust(policy, actualMicros);
+        enforcement.adjust(policy, admitted.reservedAt(), actualMicros);
+    }
+
+    /**
+     * What the response cost under the served row: each token kind priced,
+     * then the four summed. Throws when the arithmetic cannot hold the
+     * result — an overflowing term saturates and a wrapped sum is a credit.
+     */
+    private static long actualMicros(UsageSnapshot snapshot, PriceEntry price) {
+        long input = Money.costMicrosExact(snapshot.inputTokens(), price.input().doubleValue());
+        long output = Money.costMicrosExact(snapshot.outputTokens(), price.output().doubleValue());
+        long cacheWrite = Money.costMicrosExact(snapshot.cacheCreationTokens(), price.cacheWrite().doubleValue());
+        long cacheRead = Money.costMicrosExact(snapshot.cacheReadTokens(), price.cacheRead().doubleValue());
+        return Math.addExact(Math.addExact(input, output), Math.addExact(cacheWrite, cacheRead));
+    }
+
+    /**
+     * True when every rate on the row can be billed. A negative rate would
+     * hand budget back and a rate that is not finite would bill nothing or
+     * overflow, so neither may reach the correction.
+     */
+    private static boolean billable(PriceEntry price) {
+        return Stream.of(price.input(), price.output(), price.cacheWrite(), price.cacheRead())
+                .allMatch(rate -> rate.signum() >= 0 && Double.isFinite(rate.doubleValue()));
+    }
+
+    /** Leaves the reservation standing and says why: counted, logged, and never a reason to fail the answer. */
+    private void skipCorrection(KeyPolicy policy, RouteAttempt served, Log requestLog, String reason) {
+        metrics.budgetAdjustFailure();
+        requestLog.warn("budget_adjust_failed", "keyId", policy.keyId(),
+                "providerModel", served.modelId(), "reason", reason);
     }
 
     private static UsageSnapshot parseLenient(byte[] completeBody) {
