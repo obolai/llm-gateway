@@ -56,4 +56,8 @@ public final class AnthropicErrors {
     public static byte[] overloaded(String message) {
         return error("overloaded_error", message);
     }
+
+    public static byte[] methodNotAllowed() {
+        return error("invalid_request_error", "method not allowed");
+    }
 }

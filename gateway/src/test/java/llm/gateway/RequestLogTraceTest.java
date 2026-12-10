@@ -98,7 +98,8 @@ class RequestLogTraceTest {
                 Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
         gateways.add(new HttpGatewayServer(0, new MessagesHandler(authSource, Fixtures.registry(),
                 Fixtures.providers(providers), new AnthropicProviderClient(), breakers, metrics,
-                neverAsked, events::add, log), metrics));
+                neverAsked, events::add, log),
+                new ModelsHandler(authSource, Fixtures.registry(), log), metrics));
     }
 
     /** A fake provider answering every request with one fixed status and JSON body; closed with the test. */

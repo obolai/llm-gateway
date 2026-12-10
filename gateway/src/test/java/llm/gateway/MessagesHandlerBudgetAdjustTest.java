@@ -119,7 +119,8 @@ class MessagesHandlerBudgetAdjustTest {
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
                 new Enforcement(redisClient, CLOCK, new EnforcementConfig(ESTIMATE_MICROS),
                         metrics, logs.log()),
-                events::add, logs.log()), metrics);
+                events::add, logs.log()),
+                new ModelsHandler(policies, registry, logs.log()), metrics);
     }
 
     private HttpResponse<byte[]> post(String model) throws Exception {

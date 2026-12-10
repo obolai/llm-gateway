@@ -77,7 +77,8 @@ class GatewayRoutingTest {
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, Fixtures.registry(),
                 Fixtures.providers(configs.toArray(new ProviderConfig[0])),
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
-                metrics, neverAsked, events::add, LogCapture.silent()), metrics);
+                metrics, neverAsked, events::add, LogCapture.silent()),
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
     }
 
     private HttpResponse<String> post(String model) throws Exception {

@@ -96,20 +96,20 @@ public final class MessagesHandler implements HttpHandler {
         try {
             outcome = serve(exchange, context, requestLog);
         } catch (ClientGone e) {
-            RequestLine.write(requestLog, method, path, e.outcome(), elapsedMs(arrival));
+            RequestLine.write(requestLog, method, path, e.outcome(), RequestLine.elapsedMs(arrival));
             throw e.cause();
         } catch (IOException e) {
             // The client left before an answer could be written. Nothing can be
             // added to the response; the request still leaves its line.
             RequestLine.write(requestLog, method, path, RequestOutcome.disconnected(exchange, context, e),
-                    elapsedMs(arrival));
+                    RequestLine.elapsedMs(arrival));
             throw e;
         } catch (RuntimeException e) {
             RequestLine.write(requestLog, method, path, RequestOutcome.crashed(exchange, context, e),
-                    elapsedMs(arrival));
+                    RequestLine.elapsedMs(arrival));
             throw e;
         }
-        RequestLine.write(requestLog, method, path, outcome, elapsedMs(arrival));
+        RequestLine.write(requestLog, method, path, outcome, RequestLine.elapsedMs(arrival));
     }
 
     /**
@@ -174,7 +174,7 @@ public final class MessagesHandler implements HttpHandler {
         } finally {
             // The latency is read before the correction: the usage event
             // describes the provider, not the Redis round trip behind it.
-            long latencyMs = elapsedMs(forwardStart);
+            long latencyMs = RequestLine.elapsedMs(forwardStart);
             // The correction goes first and metering rides the finally, so a
             // throwing sink cannot strand the reservation and a throwing
             // correction cannot starve the meter.
@@ -238,7 +238,7 @@ public final class MessagesHandler implements HttpHandler {
             int n;
             while ((n = in.read(chunk)) != -1) {
                 if (ttftMs < 0) {
-                    ttftMs = elapsedMs(forwardStart);
+                    ttftMs = RequestLine.elapsedMs(forwardStart);
                 }
                 out.write(chunk, 0, n);
                 out.flush();
@@ -426,10 +426,6 @@ public final class MessagesHandler implements HttpHandler {
             // the request's single usage event.
             return UsageSnapshot.ZERO;
         }
-    }
-
-    private static long elapsedMs(long startNanos) {
-        return (System.nanoTime() - startNanos) / 1_000_000;
     }
 
     private static void respondQuietly(HttpExchange exchange, int status, byte[] body) {

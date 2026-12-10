@@ -77,7 +77,8 @@ class GatewayEnforcementTest {
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
                 new Enforcement(redisClient, Clock.systemUTC(),
                         new EnforcementConfig(ESTIMATE_MICROS), metrics, LogCapture.silent()),
-                events::add, LogCapture.silent()), metrics);
+                events::add, LogCapture.silent()),
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
     }
 
     private HttpResponse<byte[]> post() throws Exception {

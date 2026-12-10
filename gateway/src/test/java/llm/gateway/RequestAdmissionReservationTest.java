@@ -86,7 +86,8 @@ class RequestAdmissionReservationTest {
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
                 new Enforcement(redis, CLOCK, new EnforcementConfig(ESTIMATE_MICROS), metrics,
                         LogCapture.silent()),
-                events::add, LogCapture.silent()), metrics);
+                events::add, LogCapture.silent()),
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
     }
 
     private HttpResponse<byte[]> post(String model) throws Exception {

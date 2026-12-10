@@ -18,6 +18,11 @@ final class RequestLine {
     private RequestLine() {
     }
 
+    /** Milliseconds since a nanoTime reading: the line's own measure of a request. */
+    static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
+    }
+
     /**
      * ERROR when a person should look — a 5xx, a key database that could not be
      * asked (the client's key may be fine), or an exception that escaped the

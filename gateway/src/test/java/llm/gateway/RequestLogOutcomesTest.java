@@ -86,7 +86,8 @@ class RequestLogOutcomesTest {
         metrics = new Metrics();
         registerKeys();
         gateway = new HttpGatewayServer(0,
-                handler(glmEndpoint, new AnthropicProviderClient(), authSource), metrics);
+                handler(glmEndpoint, new AnthropicProviderClient(), authSource),
+                new ModelsHandler(authSource, Fixtures.registry(), LogCapture.silent()), metrics);
     }
 
     private void boot(FakeProvider glm) throws IOException {
