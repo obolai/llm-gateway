@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The build asks for a Java 26 toolchain and targets release 25.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "26"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Testcontainers starts a real Postgres, so this needs the runner's Docker.
+      - name: Build, test, coverage gates
+        run: ./gradlew build
+
+      - name: SDD projections are a clean render
+        run: make check-sdd
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            */build/reports/tests/test
+            */build/reports/jacoco/test/html
+          if-no-files-found: ignore
+          retention-days: 7
