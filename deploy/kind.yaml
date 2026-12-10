@@ -3,10 +3,16 @@ apiVersion: kind.x-k8s.io/v1alpha4
 name: llm
 nodes:
   - role: control-plane
+    # Loopback only: without listenAddress, Docker binds these on every host
+    # interface, which would put the gateway and the admin API on the LAN. The
+    # mapping is fixed when the cluster is created — an existing cluster keeps
+    # the old binding until it is recreated.
     extraPortMappings:
       - containerPort: 30080
         hostPort: 30080
+        listenAddress: "127.0.0.1"
         protocol: TCP
       - containerPort: 31081
         hostPort: 31081
+        listenAddress: "127.0.0.1"
         protocol: TCP

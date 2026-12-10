@@ -3,12 +3,12 @@ package llm.control.http;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-/** Admin API error shape (AGENTS.md rule 8): {"error","detail","hint"}. */
-public final class GenieErrors {
+/** The admin API error envelope: {"error","detail","hint"}. */
+public final class AdminErrors {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private GenieErrors() {
+    private AdminErrors() {
     }
 
     public static byte[] error(int status, String error, String detail, String hint) {

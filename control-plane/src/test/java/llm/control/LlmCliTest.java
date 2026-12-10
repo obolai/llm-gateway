@@ -82,7 +82,7 @@ class LlmCliTest {
     }
 
     @Test
-    void non2xxPrintsGenieBodyAndExitsOne() {
+    void non2xxPrintsTheAdminErrorAndExitsOne() {
         assertEquals(1, cli("key", "create", "--team", "no-such-team-" + System.nanoTime(),
                 "--models", "glm-4.6"));
         assertTrue(lastOutput.contains("team_not_found"), lastOutput);

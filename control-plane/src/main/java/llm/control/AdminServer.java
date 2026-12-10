@@ -16,7 +16,7 @@ import llm.control.http.Dtos.KeyView;
 import llm.control.http.Dtos.TeamRequest;
 import llm.control.http.Dtos.TeamView;
 import llm.control.http.Dtos.UsageView;
-import llm.control.http.GenieErrors;
+import llm.control.http.AdminErrors;
 import llm.log.Log;
 
 import java.io.IOException;
@@ -93,7 +93,7 @@ public final class AdminServer implements AutoCloseable {
         } catch (UncheckedSQLException e) {
             reason = "db_error";
             failure = e;
-            respondQuietly(exchange, 500, GenieErrors.error(500, "internal",
+            respondQuietly(exchange, 500, AdminErrors.error(500, "internal",
                     "database operation failed", "retry; if it persists, check control-plane logs"));
         } catch (IOException e) {
             // The client is gone; there is nothing left to write it.
@@ -101,7 +101,7 @@ public final class AdminServer implements AutoCloseable {
         } catch (Exception e) {
             reason = "internal_error";
             failure = e;
-            respondQuietly(exchange, 500, GenieErrors.error(500, "internal",
+            respondQuietly(exchange, 500, AdminErrors.error(500, "internal",
                     "unexpected server error", "retry; if it persists, check control-plane logs"));
         } finally {
             exchange.close();
@@ -121,7 +121,7 @@ public final class AdminServer implements AutoCloseable {
 
     private void serve(HttpExchange exchange, String method, String path) throws IOException {
         if (!authorized(exchange)) {
-            respond(exchange, 401, GenieErrors.error(401, "unauthorized",
+            respond(exchange, 401, AdminErrors.error(401, "unauthorized",
                     "missing or invalid admin bearer token",
                     "send Authorization: Bearer <LLM_ADMIN_TOKEN>"));
             return;
@@ -133,7 +133,7 @@ public final class AdminServer implements AutoCloseable {
             case "GET /keys" -> listKeys(exchange);
             case "DELETE /keys/{id}" -> revokeKey(exchange, path);
             case "GET /usage" -> usage(exchange);
-            default -> respond(exchange, 404, GenieErrors.error(404, "not_found",
+            default -> respond(exchange, 404, AdminErrors.error(404, "not_found",
                     "no such route: " + method + " " + path,
                     "routes: POST|GET /keys, DELETE /keys/{id}, POST|GET /teams, GET /usage, GET /healthz"));
         }
@@ -164,19 +164,19 @@ public final class AdminServer implements AutoCloseable {
             return;
         }
         if (blank(request.name())) {
-            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+            respond(exchange, 400, AdminErrors.error(400, "invalid_request",
                     "name must be a non-blank string",
                     "example: {\"name\":\"platform\",\"monthlyBudgetCents\":1000}"));
             return;
         }
         if (request.monthlyBudgetCents() < 0) {
-            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+            respond(exchange, 400, AdminErrors.error(400, "invalid_request",
                     "monthlyBudgetCents must be >= 0",
                     "budgets are non-negative US cents"));
             return;
         }
         if (teams.findByName(request.name()).isPresent()) {
-            respond(exchange, 409, GenieErrors.error(409, "conflict",
+            respond(exchange, 409, AdminErrors.error(409, "conflict",
                     "team already exists: " + request.name(),
                     "team names are unique; GET /teams lists existing ones"));
             return;
@@ -201,7 +201,7 @@ public final class AdminServer implements AutoCloseable {
             return;
         }
         if (blank(request.team()) || request.models() == null || request.models().isEmpty()) {
-            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+            respond(exchange, 400, AdminErrors.error(400, "invalid_request",
                     "team (non-blank) and models (non-empty list) are required",
                     "example: {\"team\":\"platform\",\"models\":[\"glm-4.6\"],\"dailyBudgetCents\":500,\"rpmLimit\":60}"));
             return;
@@ -210,20 +210,20 @@ public final class AdminServer implements AutoCloseable {
         // a key that authenticates but 403s on every model. The CLI drops
         // blanks (LlmCli.models); the HTTP boundary rejects them outright.
         if (hasBlankEntry(request.models())) {
-            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+            respond(exchange, 400, AdminErrors.error(400, "invalid_request",
                     "model entries must be non-blank strings",
                     "drop empty entries; example: {\"team\":\"platform\",\"models\":[\"glm-4.6\"]}"));
             return;
         }
         if (request.dailyBudgetCents() < 0 || request.rpmLimit() < 0) {
-            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+            respond(exchange, 400, AdminErrors.error(400, "invalid_request",
                     "dailyBudgetCents and rpmLimit must be >= 0",
                     "budgets and rate limits are non-negative"));
             return;
         }
         Team team = teams.findByName(request.team()).orElse(null);
         if (team == null) {
-            respond(exchange, 404, GenieErrors.error(404, "team_not_found",
+            respond(exchange, 404, AdminErrors.error(404, "team_not_found",
                     "no team named " + request.team(),
                     "create it first: POST /teams {\"name\":\"" + request.team() + "\",...}"));
             return;
@@ -255,12 +255,12 @@ public final class AdminServer implements AutoCloseable {
     private void revokeKey(HttpExchange exchange, String path) throws IOException {
         Long keyId = parseId(path.substring("/keys/".length()));
         if (keyId == null) {
-            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+            respond(exchange, 400, AdminErrors.error(400, "invalid_request",
                     "key id must be an integer", "example: DELETE /keys/3"));
             return;
         }
         if (!keys.revoke(keyId)) {
-            respond(exchange, 404, GenieErrors.error(404, "key_not_found",
+            respond(exchange, 404, AdminErrors.error(404, "key_not_found",
                     "no active key " + keyId,
                     "unknown or already revoked; GET /keys lists current ids"));
             return;
@@ -279,7 +279,7 @@ public final class AdminServer implements AutoCloseable {
             List<Map<String, Object>> events = usage.recent(params.get("team"), params.get("day"));
             respond(exchange, 200, AdminJson.MAPPER.writeValueAsBytes(new UsageView(events)));
         } catch (IllegalArgumentException e) {
-            respond(exchange, 400, GenieErrors.error(400, "invalid_request", e.getMessage(),
+            respond(exchange, 400, AdminErrors.error(400, "invalid_request", e.getMessage(),
                     "day must be an ISO date like 2026-10-27; team is an exact team name"));
         }
     }
@@ -306,7 +306,7 @@ public final class AdminServer implements AutoCloseable {
         try {
             return AdminJson.MAPPER.readValue(body, type);
         } catch (Exception e) {
-            respond(exchange, 400, GenieErrors.error(400, "invalid_request",
+            respond(exchange, 400, AdminErrors.error(400, "invalid_request",
                     "request body is not valid for this endpoint: " + e.getMessage(),
                     "check field names and types against the endpoint schema"));
             return null;
