@@ -96,8 +96,8 @@ class GatewayConfigTest {
 
         List<String> events = lines.stream().map(this::parse)
                 .map(node -> node.path("event").asText()).toList();
-        assertEquals(List.of("starting", "provider_not_configured", "registry_loaded"), events,
-                lines::toString);
+        assertEquals(List.of("starting", "provider_not_configured", "provider_not_configured",
+                "registry_loaded"), events, lines::toString);
 
         JsonNode starting = parse(lines.get(0));
         assertEquals("INFO", starting.path("level").asText());
@@ -105,7 +105,8 @@ class GatewayConfigTest {
         JsonNode notConfigured = parse(lines.get(1));
         assertEquals("WARN", notConfigured.path("level").asText());
         assertEquals("deepseek", notConfigured.path("provider").asText());
-        JsonNode loaded = parse(lines.get(2));
+        assertEquals("minimax", parse(lines.get(2)).path("provider").asText());
+        JsonNode loaded = parse(lines.get(3));
         assertEquals("INFO", loaded.path("level").asText());
         assertEquals(expected.models().size(), loaded.path("models").asInt());
         assertEquals(expected.version(), loaded.path("version").asText());

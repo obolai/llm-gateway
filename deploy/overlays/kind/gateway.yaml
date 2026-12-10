@@ -24,6 +24,8 @@ spec:
               valueFrom: { secretKeyRef: { name: llm-secrets, key: glm-api-key } }
             - name: DEEPSEEK_API_KEY
               valueFrom: { secretKeyRef: { name: llm-secrets, key: deepseek-api-key, optional: true } }
+            - name: MINIMAX_API_KEY
+              valueFrom: { secretKeyRef: { name: llm-secrets, key: minimax-api-key, optional: true } }
             - name: REGISTRY_PATH
               value: "/etc/llm/registry/registry.yaml"
             - name: LLM_AUTH_MODE
