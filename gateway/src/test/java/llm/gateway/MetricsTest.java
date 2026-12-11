@@ -25,4 +25,18 @@ class MetricsTest {
         assertTrue(rendered.contains("gateway_usage_events_dropped_total 1"));
         assertTrue(rendered.contains("gateway_streams_active 1"));
     }
+
+    @Test
+    void breakerTransitionsRenderPerProviderAndState() {
+        Metrics metrics = new Metrics();
+        metrics.breakerTransition("glm", "open");
+        metrics.breakerTransition("glm", "open");
+        metrics.breakerTransition("deepseek", "backoff");
+
+        String rendered = metrics.render();
+
+        assertTrue(rendered.contains("# TYPE gateway_breaker_transitions_total counter"));
+        assertTrue(rendered.contains("gateway_breaker_transitions_total{provider=\"glm\",state=\"open\"} 2"));
+        assertTrue(rendered.contains("gateway_breaker_transitions_total{provider=\"deepseek\",state=\"backoff\"} 1"));
+    }
 }

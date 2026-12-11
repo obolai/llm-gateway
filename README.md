@@ -236,6 +236,7 @@ Gateway (env):
 | `REDIS_POOL_SIZE` / `REDIS_READ_TIMEOUT_MS` | `8` / `2000` | |
 | `USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS` | `100` | how long a usage-event publish waits for a pooled Redis connection before dropping the event; `0` = one immediate attempt |
 | `BUDGET_ESTIMATE_MICROS` | `200000` | per-request reservation; must be at least 1 |
+| `LLM_ADMIN_TOKEN` | — | bearer token for `/admin/breakers` (same token as the admin API); unset ⇒ those routes always answer 401 |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `WARN`, `ERROR`; read once at startup |
 
 Admin (env): `LLM_ADMIN_PORT` (8081), `LLM_ADMIN_TOKEN` (required),
@@ -257,6 +258,7 @@ configured pod crashes instead of serving rejects.
 | `gateway_enforcement_degraded_total` | counter | rate checks that failed open |
 | `gateway_budget_soft_alerts_total` | counter | requests at or above 80% of a cap |
 | `gateway_budget_adjust_failures_total` | counter | corrections that could not be applied |
+| `gateway_breaker_transitions_total` | counter | circuit-breaker state changes, by `provider` and `state` (`open`, `half-open`, `closed`, `backoff`) |
 
 - **stderr** — one JSON object per line: lifecycle (`starting`, `registry_loaded`,
   `listening`), one `request` line per request whatever happened, and explanatory

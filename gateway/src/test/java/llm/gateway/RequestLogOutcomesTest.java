@@ -85,9 +85,14 @@ class RequestLogOutcomesTest {
     private void boot(URI glmEndpoint, KeyPolicySource authSource) throws IOException {
         metrics = new Metrics();
         registerKeys();
+        Breakers breakers = new Breakers(Clock.systemUTC());
         gateway = new HttpGatewayServer(0,
-                handler(glmEndpoint, new AnthropicProviderClient(), authSource),
-                new ModelsHandler(authSource, Fixtures.registry(), LogCapture.silent()), metrics);
+                handler(glmEndpoint, new AnthropicProviderClient(), authSource,
+                        new Enforcement(new FakeRedisClient(List.of(), Set.of()), Clock.systemUTC(),
+                                new EnforcementConfig(200_000), metrics, LogCapture.silent()), breakers),
+                new ModelsHandler(authSource, Fixtures.registry(), LogCapture.silent()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
+                metrics);
     }
 
     private void boot(FakeProvider glm) throws IOException {
@@ -118,9 +123,15 @@ class RequestLogOutcomesTest {
     /** As above, with the admission-time enforcement of the test's choosing. */
     private MessagesHandler handler(URI glmEndpoint, ProviderClient client, KeyPolicySource authSource,
                                     Enforcement enforcement) {
+        return handler(glmEndpoint, client, authSource, enforcement, new Breakers(Clock.systemUTC()));
+    }
+
+    /** As above, over the given breakers — the boot that serves admin routes shares them. */
+    private MessagesHandler handler(URI glmEndpoint, ProviderClient client, KeyPolicySource authSource,
+                                    Enforcement enforcement, Breakers breakers) {
         return new MessagesHandler(authSource, Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm", glmEndpoint, "provider-key")),
-                client, new Breakers(Clock.systemUTC()), metrics, enforcement, events::add, logs.log());
+                client, breakers, metrics, enforcement, events::add, logs.log());
     }
 
     /** The two keys this suite's requests authenticate with. */

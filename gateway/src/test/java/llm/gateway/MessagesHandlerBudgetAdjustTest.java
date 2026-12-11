@@ -108,6 +108,7 @@ class MessagesHandlerBudgetAdjustTest {
         deepseek = deepseekFake;
         redis = redisClient;
         metrics = new Metrics();
+        Breakers breakers = new Breakers(Clock.systemUTC());
         List<ProviderConfig> configs = new ArrayList<>();
         if (glmFake != null) {
             configs.add(new ProviderConfig("glm", glmFake.baseUri().resolve("/v1/messages"), "k1"));
@@ -118,11 +119,12 @@ class MessagesHandlerBudgetAdjustTest {
         }
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, registry,
                 Fixtures.providers(configs.toArray(new ProviderConfig[0])),
-                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
+                new AnthropicProviderClient(), breakers, metrics,
                 new Enforcement(redisClient, CLOCK, new EnforcementConfig(ESTIMATE_MICROS),
                         metrics, logs.log()),
                 events::add, logs.log()),
-                new ModelsHandler(policies, registry, logs.log()), metrics);
+                new ModelsHandler(policies, registry, logs.log()),
+                new AdminBreakersHandler(breakers, registry, null, LogCapture.silent()), metrics);
     }
 
     private HttpResponse<byte[]> post(String model) throws Exception {

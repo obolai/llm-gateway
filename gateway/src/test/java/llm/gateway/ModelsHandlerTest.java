@@ -161,13 +161,15 @@ class ModelsHandlerTest {
         // messages path can reach enforcement, and no request ever gets forwarded.
         ProviderConfig unreachable = new ProviderConfig("glm",
                 URI.create("http://127.0.0.1:1/v1/messages"), "k");
+        Breakers breakers = new Breakers(Clock.systemUTC());
         MessagesHandler messages = new MessagesHandler(policies, registry,
                 Fixtures.providers(unreachable),
-                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics, enforcement,
+                new AnthropicProviderClient(), breakers, metrics, enforcement,
                 events::add, LogCapture.silent());
         try {
             gateway = new HttpGatewayServer(0, messages,
-                    new ModelsHandler(policies, registry, LogCapture.silent()), metrics);
+                    new ModelsHandler(policies, registry, LogCapture.silent()),
+                    new AdminBreakersHandler(breakers, registry, null, LogCapture.silent()), metrics);
         } catch (IOException e) {
             throw new AssertionError("cannot bind", e);
         }

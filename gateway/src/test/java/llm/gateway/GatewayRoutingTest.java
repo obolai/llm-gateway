@@ -70,15 +70,18 @@ class GatewayRoutingTest {
                     deepseekFake.baseUri().resolve("/v1/messages"), "k2"));
         }
         Metrics metrics = new Metrics();
+        Breakers breakers = new Breakers(Clock.systemUTC());
         // The key is unlimited, so enforcement is never asked; an unexpected
         // call finds no scripted reply and fails the test rather than pass.
         Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
                 Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, Fixtures.registry(),
                 Fixtures.providers(configs.toArray(new ProviderConfig[0])),
-                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
+                new AnthropicProviderClient(), breakers,
                 metrics, neverAsked, events::add, LogCapture.silent()),
-                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
+                metrics);
     }
 
     private HttpResponse<String> post(String model) throws Exception {

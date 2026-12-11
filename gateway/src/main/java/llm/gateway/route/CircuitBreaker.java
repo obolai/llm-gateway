@@ -142,7 +142,9 @@ public final class CircuitBreaker {
 
     /** A retryable failure with no status to classify — the dial itself
      * failed. Ordinary accounting: it counts toward opening and re-opens an
-     * in-progress probe, without touching the 429 streak. */
+     * in-progress probe, without touching the 429 streak; a failure arriving
+     * mid-backoff is absorbed, because nothing demotes a park to the
+     * 30-second window. */
     public void recordFailure() {
         Instant now = clock.instant();
         State current = state.get();

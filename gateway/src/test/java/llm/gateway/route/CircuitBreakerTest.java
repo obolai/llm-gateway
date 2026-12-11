@@ -195,6 +195,43 @@ class CircuitBreakerTest {
     }
 
     @Test
+    void aSuccessLandingExactlyAtTheWindowBoundaryCloses() {
+        // The recovery window is inclusive: a third success at exactly
+        // anchor + 10 min closes, where one second later would lapse and
+        // discard it. The boundary is the machine's, not an artifact of how
+        // the clock advances to it.
+        tripOpen();
+        clock.advance(CircuitBreaker.OPEN_WINDOW);
+        assertTrue(breaker.allows());
+        breaker.recordSuccess(); // streak 1 — anchors the recovery window
+        clock.advance(CircuitBreaker.OPEN_WINDOW);
+        assertTrue(breaker.allows());
+        breaker.recordSuccess(); // streak 2, at anchor + 30 s
+        clock.advance(CircuitBreaker.RECOVERY_WINDOW.minus(CircuitBreaker.OPEN_WINDOW));
+        assertTrue(breaker.allows());
+        breaker.recordSuccess(); // exactly anchor + RECOVERY_WINDOW
+        assertEquals("closed", breaker.state());
+    }
+
+    @Test
+    void aThirdSuccessExactlyAtTheWindowBoundaryCloses() {
+        tripOpen();
+        clock.advance(CircuitBreaker.OPEN_WINDOW);
+        assertTrue(breaker.allows());
+        breaker.recordSuccess(); // streak 1 — anchors the recovery window
+        clock.advance(CircuitBreaker.OPEN_WINDOW);
+        assertTrue(breaker.allows());
+        breaker.recordSuccess(); // streak 2, at anchor + 30 s
+        // The third lands exactly on anchor + 10 m. The lapse check is a
+        // strict isAfter, so the window is inclusive: this success counts
+        // and closes — one nanosecond later it would be discarded instead.
+        clock.advance(CircuitBreaker.RECOVERY_WINDOW.minus(CircuitBreaker.OPEN_WINDOW));
+        assertTrue(breaker.allows());
+        breaker.recordSuccess();
+        assertEquals("closed", breaker.state());
+    }
+
+    @Test
     void a429FromClosedParksInBackoffImmediately() {
         breaker.recordFailure(429);
         assertEquals("backoff", breaker.state());

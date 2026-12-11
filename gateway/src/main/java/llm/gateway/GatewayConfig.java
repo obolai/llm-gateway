@@ -29,7 +29,8 @@ import java.util.TreeMap;
 public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry registry,
                             Map<String, ProviderConfig> providers,
                             Map<String, String> providerUrls,     // name → base URL, credentials stripped, sorted
-                            EnforcementSettings enforcement) {
+                            EnforcementSettings enforcement,
+                            String adminToken) {                  // null = the admin routes answer 401 always
 
     public GatewayConfig {
         // Copied and sealed, in the order given: the loaded config is shared
@@ -83,7 +84,7 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
         ProviderSetup startup = providers(env, log, failures);
         ModelRegistry registry = registry(env, log, failures);
         return new GatewayConfig(port, authSource, registry, startup.configs(), startup.urls(),
-                enforcementSettings(env, failures));
+                enforcementSettings(env, failures), env(env, "LLM_ADMIN_TOKEN", null));
     }
 
     private static int port(Map<String, String> env, StartupFailures failures) {

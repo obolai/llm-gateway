@@ -28,7 +28,9 @@ import java.util.Map;
  *
  * <p>Every attempt leaves a DEBUG line through the request logger, a hop
  * that is moved past leaves a WARN one, and a breaker that changes state
- * says so here — the breaker itself stays free of logging.
+ * says so here — one line and one counter increment per observable
+ * transition, plus one line per probe result — the breaker itself stays
+ * free of logging.
  */
 final class ProviderForwarder {
 
@@ -46,10 +48,12 @@ final class ProviderForwarder {
 
     private final ProviderClient client;
     private final Breakers breakers;
+    private final Metrics metrics;
 
-    ProviderForwarder(ProviderClient client, Breakers breakers) {
+    ProviderForwarder(ProviderClient client, Breakers breakers, Metrics metrics) {
         this.client = client;
         this.breakers = breakers;
+        this.metrics = metrics;
     }
 
     /** The hop that answered, after at most one failover; the last attempt's answer is final. */
@@ -82,12 +86,12 @@ final class ProviderForwarder {
             boolean retryable = retryable(result.status());
             if (retryable && i < attempts.size() - 1) {
                 result.body().close(); // release the pooled connection before moving on
-                reportFailure(attempt.provider(), requestLog);
+                reportFailure(attempt.provider(), result.status(), requestLog);
                 attemptFailed(requestLog, attempt, i + 1, result.status(), null);
                 continue;
             }
             if (retryable) {
-                reportFailure(attempt.provider(), requestLog);
+                reportFailure(attempt.provider(), result.status(), requestLog);
             } else {
                 reportSuccess(attempt.provider(), requestLog);
             }
@@ -96,25 +100,78 @@ final class ProviderForwarder {
         throw new IllegalStateException("planner produced no usable attempt");
     }
 
-    /** Counts the failure, and says so when this is the one that opened the circuit. */
+    /**
+     * Counts a failure the provider answered with a status — a 429 parks in
+     * the escalating backoff, every other status keeps the ordinary count —
+     * and says what changed.
+     */
+    private void reportFailure(String provider, int status, Log requestLog) {
+        CircuitBreaker breaker = breakers.forProvider(provider);
+        String before = breaker.state();
+        breaker.recordFailure(status);
+        announced(provider, breaker, before, false, requestLog);
+    }
+
+    /** Counts a failure of the dial itself: no status exists to classify. */
     private void reportFailure(String provider, Log requestLog) {
         CircuitBreaker breaker = breakers.forProvider(provider);
-        boolean wasOpen = "open".equals(breaker.state());
+        String before = breaker.state();
         breaker.recordFailure();
-        if (!wasOpen && "open".equals(breaker.state())) {
-            requestLog.warn("circuit_open", "provider", provider);
+        announced(provider, breaker, before, false, requestLog);
+    }
+
+    /** Counts a success — one of the three that close, when a probe made it. */
+    private void reportSuccess(String provider, Log requestLog) {
+        CircuitBreaker breaker = breakers.forProvider(provider);
+        String before = breaker.state();
+        breaker.recordSuccess();
+        announced(provider, breaker, before, true, requestLog);
+    }
+
+    /**
+     * What a report did to the observable state, derived here because the
+     * breaker owns the machine and nothing else. A report out of half-open
+     * was a probe's: its result is a record of its own, counter included.
+     * The admission that created the probe is the planner's to make and
+     * yours to see only through this report — a probe that never reports
+     * counts nothing, by construction.
+     */
+    private void announced(String provider, CircuitBreaker breaker, String before, boolean success,
+                           Log requestLog) {
+        CircuitBreaker.Snapshot after = breaker.snapshot();
+        if ("half-open".equals(before)) {
+            metrics.breakerTransition(provider, "half-open");
+            requestLog.info("probe_result", "provider", provider,
+                    "outcome", success ? "success" : "failure",
+                    "streak", success ? closingStreak(after) : after.streak(),
+                    "needed", CircuitBreaker.RECOVERY_PROBES);
+        }
+        if (before.equals(after.state())) {
+            return;
+        }
+        switch (after.state()) {
+            case "open" -> {
+                metrics.breakerTransition(provider, "open");
+                requestLog.warn("circuit_open", "provider", provider);
+            }
+            case "closed" -> {
+                metrics.breakerTransition(provider, "closed");
+                requestLog.info("circuit_close", "provider", provider);
+            }
+            case "backoff" -> {
+                metrics.breakerTransition(provider, "backoff");
+                requestLog.warn("backoff", "provider", provider, "until", after.backoffUntil().toString());
+            }
+            default -> {
+                // No report lands in half-open; only the planner's admission does.
+            }
         }
     }
 
-    /** Counts the success, and says so when it closed an open circuit. */
-    private void reportSuccess(String provider, Log requestLog) {
-        CircuitBreaker breaker = breakers.forProvider(provider);
-        if (!"closed".equals(breaker.state())) {
-            breaker.recordSuccess();
-            requestLog.info("circuit_close", "provider", provider);
-            return;
-        }
-        breaker.recordSuccess();
+    /** The streak a successful probe reached — the closing one reads as three,
+     * the fresh closed state's zero notwithstanding. */
+    private static int closingStreak(CircuitBreaker.Snapshot after) {
+        return "closed".equals(after.state()) ? CircuitBreaker.RECOVERY_PROBES : after.streak();
     }
 
     /** Says a hop failed and another is tried: the status it answered with, or the failure of its dial. */

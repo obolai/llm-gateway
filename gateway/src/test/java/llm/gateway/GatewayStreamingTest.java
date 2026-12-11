@@ -72,16 +72,19 @@ class GatewayStreamingTest {
         // call finds no scripted reply and fails the test rather than pass.
         Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
                 java.time.Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
+        Breakers breakers = new Breakers(java.time.Clock.systemUTC());
         gateway = new HttpGatewayServer(0, new MessagesHandler(
                 policies,
                 Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm", endpoint, "provider-key")),
                 new AnthropicProviderClient(),
-                new Breakers(java.time.Clock.systemUTC()),
+                breakers,
                 metrics,
                 neverAsked,
                 events::add, LogCapture.silent()),
-                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
+                metrics);
     }
 
     private HttpResponse<java.io.InputStream> postStream(String body) throws Exception {

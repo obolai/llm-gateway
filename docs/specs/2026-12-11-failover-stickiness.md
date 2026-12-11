@@ -83,7 +83,7 @@ every 30 s because the breaker treats all 429s as thirty-second problems.
   (flap never closes, 3-in-window closes, lapsed window resets); quota
   backoff entry, elapse, and re-arm; lost-probe re-arm preserved.
 - Escalation (unit): consecutive-429 schedule slots, streak survival across
-  a non-429 failure, reset on any success, the 6 h cap, and re-escalation on
+  a non-429 failure, reset on any success, the 30 m cap, and re-escalation on
   a 429 at the expiry probe.
 - Route planning (unit): backoff state plans like open; preference-never-pin
   preserved; zero Redis calls on the route path.

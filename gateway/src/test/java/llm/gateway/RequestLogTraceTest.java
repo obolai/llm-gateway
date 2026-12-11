@@ -99,7 +99,9 @@ class RequestLogTraceTest {
         gateways.add(new HttpGatewayServer(0, new MessagesHandler(authSource, Fixtures.registry(),
                 Fixtures.providers(providers), new AnthropicProviderClient(), breakers, metrics,
                 neverAsked, events::add, log),
-                new ModelsHandler(authSource, Fixtures.registry(), log), metrics));
+                new ModelsHandler(authSource, Fixtures.registry(), log),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
+                metrics));
     }
 
     /** A fake provider answering every request with one fixed status and JSON body; closed with the test. */
@@ -277,10 +279,12 @@ class RequestLogTraceTest {
     }
 
     @Test
-    void aFailedProbeReopensAndASuccessfulOneCloses() throws Exception {
-        // A hand-tripped circuit admits a probe once its window elapses: a failed
-        // probe re-opens it (announced again — a new transition), a successful one
-        // closes it. One fake serves one answer, so each is its own gateway — same clock, same breakers.
+    void aFailedProbeReopensAndThreeSuccessesClose() throws Exception {
+        // A hand-tripped circuit admits a probe once its window elapses. A failed
+        // probe re-opens it (announced again — a new transition); a successful
+        // one is only evidence — its own probe_result line, streak n of 3 — and
+        // only the third inside the recovery window closes. One fake serves one
+        // answer, so each is its own gateway — same clock, same breakers.
         MutableClock clock = new MutableClock(Instant.parse("2026-12-07T10:00:00Z"));
         Breakers breakers = new Breakers(clock);
         for (int i = 0; i < CircuitBreaker.FAILURE_THRESHOLD; i++) {
@@ -293,25 +297,37 @@ class RequestLogTraceTest {
         settle(1);
         JsonNode reopened = theOnly("circuit_open");
         JsonNode failedProbe = withEvent("request").get(0);
+        JsonNode failedResult = theOnly("probe_result");
 
-        clock.advance(Duration.ofSeconds(31));
-        boot(breakers, policies, logs.log(), glm(200, SERVED));
-        assertEquals(200, post(KEY, MESSAGES).statusCode());
-        settle(2);
-        JsonNode closed = theOnly("circuit_close");
-        List<JsonNode> requests = withEvent("request");
-
-        assertEquals(2, requests.size());
-        assertEquals("WARN", reopened.path("level").asText(), reopened.toString());
-        assertEquals("glm", reopened.path("provider").asText());
+        assertEquals("failure", failedResult.path("outcome").asText());
+        assertEquals(0, failedResult.path("streak").asInt());
         assertEquals(failedProbe.path("requestId").asText(), reopened.path("requestId").asText());
+        assertEquals(failedProbe.path("requestId").asText(), failedResult.path("requestId").asText());
         assertEquals(500, failedProbe.path("status").asInt());
         assertEquals("home", failedProbe.path("routeReason").asText(), "the probe still goes home");
+
+        for (int streak = 1; streak <= CircuitBreaker.RECOVERY_PROBES; streak++) {
+            clock.advance(Duration.ofSeconds(31));
+            boot(breakers, policies, logs.log(), glm(200, SERVED));
+            assertEquals(200, post(KEY, MESSAGES).statusCode());
+            settle(1 + streak);
+            JsonNode result = withEvent("probe_result").getLast();
+            assertEquals("success", result.path("outcome").asText());
+            assertEquals(streak, result.path("streak").asInt(), "probe " + streak);
+            assertEquals(CircuitBreaker.RECOVERY_PROBES, result.path("needed").asInt());
+            if (streak < CircuitBreaker.RECOVERY_PROBES) {
+                assertTrue(withEvent("circuit_close").isEmpty(),
+                        "one or two successes are not recovery evidence: " + logs.raw());
+            }
+        }
+
+        JsonNode closed = theOnly("circuit_close");
+        List<JsonNode> requests = withEvent("request");
+        assertEquals(CircuitBreaker.RECOVERY_PROBES + 1, requests.size());
         assertEquals("INFO", closed.path("level").asText(), closed.toString());
         assertEquals("glm", closed.path("provider").asText());
-        assertEquals(requests.get(1).path("requestId").asText(), closed.path("requestId").asText());
-        assertEquals(200, requests.get(1).path("status").asInt());
-        assertEquals("home", requests.get(1).path("routeReason").asText());
+        assertEquals(requests.getLast().path("requestId").asText(), closed.path("requestId").asText());
+        assertEquals("closed", breakers.forProvider("glm").state());
     }
 
     @Test

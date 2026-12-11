@@ -49,13 +49,17 @@ public final class Main {
                 UsageJson::serialize, metrics, log);
         HttpGatewayServer server;
         try {
+            // One breaker set for the process: routing reads it, the admin
+            // routes read and reset it — two sets would make the reset a lie.
+            Breakers breakers = new Breakers(Clock.systemUTC());
             server = new HttpGatewayServer(config.port(),
                     new MessagesHandler(config.authSource(), config.registry(),
                             new Providers(config.providers()), new AnthropicProviderClient(),
-                            new Breakers(Clock.systemUTC()), metrics, enforcement,
+                            breakers, metrics, enforcement,
                             usagePublisher::publish,
                             log),
                     new ModelsHandler(config.authSource(), config.registry(), log),
+                    new AdminBreakersHandler(breakers, config.registry(), config.adminToken(), log),
                     metrics);
         } catch (IOException e) {
             throw failures.fail("cannot bind port " + config.port(), e);

@@ -528,3 +528,28 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   successfulProbeClosesTheCircuit rewritten to its P6-1 inverse), one
   compile-red batch observed covering all new pins. Controller verified
   scope, API surface, and build first-hand. Per-task review rides with T3.
+
+- [2026-12-11] **T3 complete, verified, committed; T2 per-task review
+  clean.** Review found no blockers; its findings folded mid-flight: the
+  false circuit_close (one probe success no longer closes — transitions
+  now derive from before/after snapshots at the forwarder's report sites),
+  RequestLogTraceTest's stale pin rewritten
+  (aFailedProbeReopensAndThreeSuccessesClose), the boundary pin added by
+  the controller (third success exactly at anchor+10 m closes — the
+  window is inclusive), and the recordFailure() javadoc was found already
+  carrying the absorption clause. Controller dispositions on T3's flagged
+  choices: event name `backoff` endorsed (a status-only design must not
+  claim quota knowledge); one admin request line per endpoint hit endorsed
+  (AGENTS rule 13 — the line is the audit trail, the gateway has no audit
+  store); the named unobservable transitions (lost-probe undercount,
+  admin-reset not counted as recovery evidence, concurrent-report merging)
+  accepted as best-effort at this criticality; reset()'s three-writes
+  deviation accepted and recorded (operator POST racing an in-flight
+  report within microseconds; visible only as a wrong next slot). Spec
+  testing-expectations drift (a leftover "6 h cap") fixed. Infra: the
+  gateway test worker's default 512 m heap now OOM-kills the grown suite
+  under JaCoCo (task-level EOFException, no test failure) — maxHeapSize
+  raised to 1 g in the gateway module; control-plane left at default for
+  want of evidence. The T2 log entry's "zero production ripple" corrected
+  by this entry: no production CODE changed, but the stale circuit_close
+  logging was behaviorally wrong until this task landed.

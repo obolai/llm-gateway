@@ -40,6 +40,12 @@ public final class Metrics {
         counters.computeIfAbsent("gateway_budget_adjust_failures_total", k -> new LongAdder()).increment();
     }
 
+    /** One observable circuit-breaker state change — into open, half-open, closed, or backoff. */
+    public void breakerTransition(String provider, String state) {
+        counters.computeIfAbsent("gateway_breaker_transitions_total{provider=\"" + provider
+                + "\",state=\"" + state + "\"}", k -> new LongAdder()).increment();
+    }
+
     public void streamsActive(boolean up) {
         activeStreams.addAndGet(up ? 1 : -1);
     }
@@ -52,6 +58,7 @@ public final class Metrics {
         out.append("# TYPE gateway_enforcement_degraded_total counter\n");
         out.append("# TYPE gateway_budget_soft_alerts_total counter\n");
         out.append("# TYPE gateway_budget_adjust_failures_total counter\n");
+        out.append("# TYPE gateway_breaker_transitions_total counter\n");
         new TreeMap<>(counters).forEach((key, adder) ->
                 out.append(key).append(' ').append(adder.sum()).append('\n'));
         out.append("# TYPE gateway_streams_active gauge\n")
