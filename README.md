@@ -167,14 +167,14 @@ static-key bootstrap mode and revocation behaviour, is in
 | `glm-4.7`, `glm-4.6` | GLM | same id | retried on DeepSeek `deepseek-v4-pro` |
 | `deepseek-v4-pro` | DeepSeek | same id | retried on GLM `glm-5.3` |
 | `deepseek-flash` | DeepSeek | same id | retried on GLM `glm-5.3-flash` |
-| `minimax-m4` | MiniMax | `MiniMax-M4` | none — manual selection |
-| `minimax-m3.1-flash` | MiniMax | `MiniMax-M3.1-Flash` | none — manual selection |
+| `minimax-m4` | MiniMax | `MiniMax-M4` | retried on DeepSeek `deepseek-v4-pro` |
+| `minimax-m3.1-flash` | MiniMax | `MiniMax-M3.1-Flash` | retried on DeepSeek `deepseek-flash` |
 | `claude-opus-4-7` | GLM | `glm-5.4` | retried on DeepSeek `deepseek-v4-pro` |
 | `claude-sonnet-4-6` | GLM | `glm-5.3` | retried on DeepSeek `deepseek-v4-pro` |
 
-MiniMax carries no failover pair in either direction: its models require adaptive
-thinking and reject a request that disables it, which would turn an automatic
-failover into a client-visible error. Pick it deliberately.
+Failover into MiniMax stays manual: its models require adaptive thinking and
+reject a request that disables it, so an automatic GLM→MiniMax move could turn
+a working request into a client-visible error.
 
 A request line records both names plus why it routed:
 

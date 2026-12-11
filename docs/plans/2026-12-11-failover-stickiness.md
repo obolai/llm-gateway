@@ -553,3 +553,17 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   want of evidence. The T2 log entry's "zero production ripple" corrected
   by this entry: no production CODE changed, but the stale circuit_close
   logging was behaviorally wrong until this task landed.
+
+- [2026-12-11] **T4 complete, verified, committed.** Planner pins green at
+  birth and stated as such (backoff plans failover-only through the
+  existing allows() branch; no-pair routes home; fresh breakers plan home —
+  in-process state pinned; zero Redis round-trips on the route path at
+  admission level, placed in GatewayRoutingTest where the server-boot
+  idiom lives). Registry 2026-12-11.1: MiniMax rows gain their DeepSeek
+  pairs behind the C1 probe evidence, the comment block states both
+  directions' stance; the header's "GLM never reports cache_read" sentence
+  rewritten to the observed truth (reports on cache hits; requires the
+  client's cache_control; 8 832 tokens observed 2026-12-11, 3-of-33
+  sampling). README routing table follows. The version-assertion pin was
+  red at birth (2026-12-11.1 vs the file), the pair assertions reached and
+  green after the edit.

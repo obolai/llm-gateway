@@ -7,6 +7,7 @@ import llm.gateway.enforce.EnforcementConfig;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.ProviderConfig;
 import llm.gateway.route.Breakers;
+import llm.gateway.route.CircuitBreaker;
 import llm.gateway.testsupport.FakeKeyPolicySource;
 import llm.gateway.testsupport.FakeProvider;
 import llm.gateway.testsupport.FakeRedisClient;
@@ -36,7 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * End-to-end routing behavior on canned providers: unknown models never reach
  * a provider, aliases inherit their target's permission, a retryable home
  * failure fails over with the model re-addressed and the usage event telling
- * the truth about it, and an open circuit stops dialing the dead provider.
+ * the truth about it, and an open circuit or a parked backoff stops dialing
+ * the degraded provider — the backoff decided without a Redis round-trip.
  */
 class GatewayRoutingTest {
 
@@ -45,6 +47,8 @@ class GatewayRoutingTest {
     private FakeProvider glm;
     private FakeProvider deepseek;
     private HttpGatewayServer gateway;
+    private FakeRedisClient redis;
+    private Breakers breakers;
     private final FakeKeyPolicySource policies = new FakeKeyPolicySource();
     private final List<UsageEvent> events = Collections.synchronizedList(new ArrayList<>());
 
@@ -70,10 +74,11 @@ class GatewayRoutingTest {
                     deepseekFake.baseUri().resolve("/v1/messages"), "k2"));
         }
         Metrics metrics = new Metrics();
-        Breakers breakers = new Breakers(Clock.systemUTC());
+        breakers = new Breakers(Clock.systemUTC());
         // The key is unlimited, so enforcement is never asked; an unexpected
         // call finds no scripted reply and fails the test rather than pass.
-        Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
+        redis = new FakeRedisClient(List.of(), Set.of());
+        Enforcement neverAsked = new Enforcement(redis,
                 Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, Fixtures.registry(),
                 Fixtures.providers(configs.toArray(new ProviderConfig[0])),
@@ -277,6 +282,25 @@ class GatewayRoutingTest {
         assertEquals(6, glm.capturedRequests().size(),
                 "every 4xx still routes home — the breaker never opens on them");
         assertEquals(0, deepseek.capturedRequests().size());
+    }
+
+    @Test
+    void backedOffHomeIsRoutedAroundWithZeroRedisRoundTrips() throws Exception {
+        // A parked home is in-process memory: deciding to skip it must cost
+        // nothing in Redis. The strict fake carries no scripted reply, so any
+        // round-trip anywhere in admission fails the request rather than pass.
+        boot(FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":5}}"),
+                FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":5}}"),
+                List.of("*"));
+        breakers.forProvider("glm").recordFailure(CircuitBreaker.TOO_MANY_REQUESTS);
+
+        HttpResponse<String> response = post("glm-5.3");
+
+        assertEquals(200, response.statusCode());
+        assertEquals(0, glm.capturedRequests().size(), "a parked home is never dialed");
+        assertEquals(1, deepseek.capturedRequests().size(), "the failover pair serves alone");
+        assertEquals(List.of(), redis.calls(),
+                "routing a backed-off home around must be decided without Redis");
     }
 
     @Test
