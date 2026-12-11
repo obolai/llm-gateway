@@ -514,3 +514,17 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   wiring; T4 additionally fixes the registry header's now-falsified "GLM
   never reports cache_read" comment (live evidence: 8 832 cache-read tokens
   once cache_control rides, 2026-12-11).
+
+- [2026-12-11] **T2 complete, verified, committed.** One-file diff
+  (CircuitBreaker + test), zero production ripple: the no-arg
+  recordFailure() is retained for dial failures, so 429 parking activates
+  only when T3 passes statuses through — the ripple sweep came to zero.
+  State machine: phases CLOSED/OPEN/HALF_OPEN/BACKOFF as one CAS-swapped
+  State with invariants (streak>0 ⟺ anchor set; backoffUntil ⟺ BACKOFF);
+  schedule 30 s/2 m/10 m/30 m-steady as named constants; 429 streak
+  survives non-429 failures; mid-park outcomes absorbed; expiry probe
+  fresh (streak 0). reset() clears everything; snapshot() renders the four
+  states for T3's GET. 21 pins (6 pre-existing kept green;
+  successfulProbeClosesTheCircuit rewritten to its P6-1 inverse), one
+  compile-red batch observed covering all new pins. Controller verified
+  scope, API surface, and build first-hand. Per-task review rides with T3.
