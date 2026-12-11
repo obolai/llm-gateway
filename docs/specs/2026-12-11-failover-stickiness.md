@@ -3,7 +3,7 @@
 ```yaml
 id: 2026-12-11-failover-stickiness
 status: approved
-version: 0.2
+version: 0.3
 supersedes: none
 implemented-by: none  # stamped at merge
 criticality: T2  # routing is the availability path and the money path — which
@@ -70,11 +70,12 @@ every 30 s because the breaker treats all 429s as thirty-second problems.
 | ID | Decision | Rationale | Falsifier |
 |---|---|---|---|
 | P6-1 | Closing requires **3 consecutive successful probes, all within a 10-minute recovery window** anchored at the first success. Probe cadence is unchanged: one admitted probe per 30 s open window. A failed probe, or a recovery window that lapses before the third success, resets the streak to zero and re-opens; probing continues. (Today: one probe after 30 s closes.) | One success is weak evidence — a flapping or briefly-relieved upstream re-exposes every request to a dead-home attempt first. Three spaced successes inside 10 minutes is recovery evidence that stays recent. The cost of the extra wait is ~90 s of continued failover serving (near zero — the failover is working); the cost of a wrong close is every request paying the sick home's latency first | state-machine unit tests: a flapping upstream (success, fail, success…) never closes; 3 straight successes within the window close; successes spaced past the window reset the streak and stay open |
-| P6-2 | Every 429 enters an **escalating backoff** keyed to consecutive 429s — 30 s → 1 m → 5 m → 30 m → 6 h cap, the schedule fixed in code; the streak survives non-429 failures (they keep their own open-window accounting) and resets on any success. At expiry the ordinary half-open probe applies; a 429 at the probe escalates to the next slot. Status only — no body read, no marker table, no per-provider knowledge (0.2 ruling, replacing the marker design) | A rate limit heals in seconds and costs one short park; a plan exhaustion flaps ~4–5 times (each hop absorbed by the failover pair) and then parks for hours — both without classifying provider bodies whose code taxonomy rots silently. Manual resume is the operator's: the breaker is in-process, so a gateway rollout restart clears every backoff on both replicas and the next request probes | state-machine tests: each schedule slot, streak survival across a non-429 failure, reset on success, the 6 h cap, re-escalation on a 429 at the expiry probe |
+| P6-2 | Every 429 enters an **escalating backoff** keyed to consecutive 429s — 30 s → 2 m → 10 m → 30 m cap, then steady 30 m probing, the schedule fixed in code; the streak survives non-429 failures (they keep their own open-window accounting) and resets on any success. At expiry the ordinary half-open probe applies; a 429 at the probe escalates to the next slot. Status only — no body read, no marker table, no per-provider knowledge (0.2 ruling, replacing the marker design) | A rate limit heals in seconds and costs one short park; a plan exhaustion flaps ~4–5 times (each hop absorbed by the failover pair) and then probes on a short steady cadence — both without classifying provider bodies whose code taxonomy rots silently. Manual resume is P6-7's endpoint | state-machine tests: each schedule slot, streak survival across a non-429 failure, reset on success, the 30 m cap, re-escalation on a 429 at the expiry probe |
 | P6-3 | **Session stickiness: on the wall.** Recovery flips every session home at once; the accepted cost is one cold-cache first turn per session that warmed on the failover provider. No per-session route state ships in this phase | The 2026-12-08 build-order amendment already ruled affinity rare-event insurance, not a daily saver. Per-session homes re-import D8's Redis map — a hot-path read/write every request, a sliding TTL, and one more interaction with two-replica breaker divergence — to soften a once-per-outage cost. The ledger already records `route_reason` and `ttft_ms` per row, so this cost is measurable before it is paid for | the revival signal is observable without building anything: post-recovery ledger rows for sessions that served on failover showing a material TTFT regression. If that appears, D8's map is the plug-in point and earns its own spec |
 | P6-4 | Every breaker transition is **one log line + one counter increment**: `gateway_breaker_transitions_total{provider,state}` on the existing minimal Prometheus registry, state ∈ `open`, `half-open`, `closed`, `backoff`; one INFO line per probe result carrying the streak (n of 3). The current split of seats stays: the forwarder logs, the breaker stays log-free | The owner must be able to SEE stickiness working in `kubectl logs` — today `circuit_close` can mean "one lucky probe," and nothing counts transitions at all. One line and one counter per transition keeps the observable equal to the state machine, no more | metrics-exposure test: each transition increments exactly its labeled counter; a log-assertion test pins one line per transition and the probe-result lines |
 | P6-5 | Stances. **D9 unchanged**: failover stays pre-first-byte, at most one move per request, the move stays immediate (the shipped reading — the design's jittered backoff/Retry-After honoring was not shipped and this phase does not reopen it); probes are ordinary admitted user requests, never synthetic health calls — no spend without a user behind it. **Per-replica divergence stays**: two replicas, two in-process breakers; quota backoff adds no shared state and does not drag D5's Redis onto the route path. A restart forgets a backoff and pays at most one probe | Synthetic probes spend money on no one's request, and recovery evidence drawn from real traffic is the honest kind. Shared breaker state would make routing depend on Redis health — the breaker is a preference and must never become an outage. Divergence is bounded: both replicas see the same 429 stream and enter backoff within one backoff of each other | RoutePlanner tests: a provider in backoff plans failover-only exactly as an open circuit does; no-failover still routes home; a fresh breaker (post-restart state) plans home; a call-count test with the fake Redis client pins zero Redis round-trips on the route path |
 | P6-6 | The registry's MiniMax rows gain failover pairs — `minimax-m4 → deepseek-v4-pro`, `minimax-m3.1-flash → deepseek-flash` (Jay, 2026-12-11) — gated on a **live probe before the registry edit**: DeepSeek must accept a thinking-enabled Anthropic body end-to-end, the same live-probe discipline the MiniMax rows themselves were verified with (2026-12-10). The registry comment block ("MiniMax is manual selection only — no failover pair, in either direction") is rewritten when the edit lands | The manual-only stance exists because a GLM→MiniMax failover could deliver a thinking-disabled body that MiniMax 400s — a working request turned into a client-visible error. The MiniMax→DeepSeek direction has no such hazard: a thinking-disabled body is refused by MiniMax itself before any failover (its 400 is non-retryable and passes through verbatim, never reaching DeepSeek). With a pair, P6-2's quota-429 classification covers MiniMax's failover path too, closing the terminal-pass-through asymmetry | the probe transcript pinned as the plan-time gate: DeepSeek answers 200 to a thinking-enabled Anthropic body through the deployed path, or the edit does not land; a registry test pins both new pairs resolving to configured providers |
+| P6-7 | **Admin breaker endpoints on the gateway** (0.3 ruling): `GET /admin/breakers` returns each provider's live state on this pod (closed/open/half-open/backoff, backoff-until when parked); `POST /admin/breakers/{provider}/reset` clears that provider's breaker state — streaks, failures, and backoff — so the next request probes immediately. Both answer only to the existing admin bearer token (the shared secret wired into the gateway deployment as an env var; virtual-key auth never reaches them; 401 shape as elsewhere). Per-pod by construction — in-process state — so the runbook loops the gateway pods; at a fleet of two that is two curls | The owner pays for the subscription while failover spends at the margin, so "I know it is back" must not wait out a cap, and a restart is too blunt a lever (owner ruling). The GET halves the guesswork: see the state before and after resetting it | admin-auth tests: both endpoints 401 without/with a wrong token, answer with it; reset clears each state a test parks a breaker in; the GET renders every state shape; a breakerless provider name 404s |
 
 ## Testing expectations
 
@@ -91,6 +92,7 @@ every 30 s because the breaker treats all 429s as thirty-second problems.
 - P6-6 live probe (plan-time gate, T0 by Jay's directive — a registry-data
   edit, no product code): DeepSeek accepts a thinking-enabled Anthropic body
   end-to-end through the deployed path, or the MiniMax pairs do not land.
+- Admin endpoints (unit): the P6-7 falsifiers above.
 - Unchanged gates stay green: golden bytes, NoRawPrint, coverage ≥ 80%.
 
 ## Out of scope (the wall)
@@ -98,8 +100,7 @@ every 30 s because the breaker treats all 429s as thirty-second problems.
 - Multi-home routing: one home per model stays; the one registry failover
   change is P6-6's MiniMax→DeepSeek pairs — GLM→MiniMax stays manual-only
   (the thinking-disabled 400 hazard is that direction's).
-- Per-key or per-team provider preference; admin overrides of breaker or
-  backoff state.
+- Per-key or per-team provider preference.
 - Session affinity beyond P6-3's wall: no Redis affinity map, no D8
   implementation.
 - Synthetic probes or scheduled health checks against providers.
@@ -108,6 +109,14 @@ every 30 s because the breaker treats all 429s as thirty-second problems.
 - Shared cross-replica breaker state.
 
 ## Amendments log
+
+- 0.3 — (2026-12-11, Jay) Two rulings after walking the subscription's real
+  quota shape (weekly reset; 5-hour cap inside the week): the escalation cap
+  drops 6 h → 30 m with steady 30 m probing (probes are near-free absorbed
+  hops, while overshoot burns failover spend against a prepaid subscription);
+  and P6-7 adds admin breaker endpoints — the wall's "admin overrides" item
+  reopened by the owner, restart ruled too blunt a resume lever. The
+  P6-2 schedule and its falsifier retuned accordingly.
 
 - 0.2 — (2026-12-11, Jay) P6-2 replaced in full: body-marker classification
   dies (the T0 probe's 14 mostly-unobserved codes overfit z.ai's current

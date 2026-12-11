@@ -501,3 +501,16 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   backoff on both replicas; a dedicated admin reset endpoint stays walled
   as deferred. T2 re-dispatched under the new shape (P6-1, P6-6, P6-4
   unchanged; P6-4's fourth state renames to `backoff`).
+
+- [2026-12-11] **Spec 0.3 — cap retuned, admin reset ruled in.** The owner
+  walked the subscription's real quota shape (weekly reset, 2–3-day waits
+  when up; a 5-hour cap inside the week): probes are near-free absorbed hops
+  while overshoot burns prepaid-GLM-vs-marginal-DeepSeek money, so the cap
+  drops to 30 m (30 s → 2 m → 10 m → 30 m, steady 30 m probing). Restart
+  ruled too blunt as a manual resume; P6-7 adds GET /admin/breakers and
+  POST /admin/breakers/{provider}/reset on the gateway, admin-token auth,
+  per-pod with a two-curl runbook. T2 re-dispatched (breaker: P6-1 +
+  escalation + reset()/snapshot hooks); T3 gains the endpoints and auth
+  wiring; T4 additionally fixes the registry header's now-falsified "GLM
+  never reports cache_read" comment (live evidence: 8 832 cache-read tokens
+  once cache_control rides, 2026-12-11).
