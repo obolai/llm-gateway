@@ -222,7 +222,8 @@ public final class CircuitBreaker {
             case HALF_OPEN -> "half-open";
             case BACKOFF -> now.isBefore(current.backoffUntil()) ? "backoff" : "half-open";
         };
-        Instant backoffUntil = current.phase() == Phase.BACKOFF ? current.backoffUntil() : null;
+        Instant backoffUntil = current.phase() == Phase.BACKOFF && "backoff".equals(name)
+                ? current.backoffUntil() : null;
         return new Snapshot(name, current.streak(), backoffUntil);
     }
 

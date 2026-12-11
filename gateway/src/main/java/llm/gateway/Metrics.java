@@ -42,8 +42,13 @@ public final class Metrics {
 
     /** One observable circuit-breaker state change — into open, half-open, closed, or backoff. */
     public void breakerTransition(String provider, String state) {
-        counters.computeIfAbsent("gateway_breaker_transitions_total{provider=\"" + provider
-                + "\",state=\"" + state + "\"}", k -> new LongAdder()).increment();
+        counters.computeIfAbsent("gateway_breaker_transitions_total{provider=\""
+                + labelValue(provider) + "\",state=\"" + labelValue(state) + "\"}", k -> new LongAdder()).increment();
+    }
+
+    /** A label value the exposition format can carry: backslash, quote, and newline escaped. */
+    private static String labelValue(String raw) {
+        return raw.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
     }
 
     public void streamsActive(boolean up) {

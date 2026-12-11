@@ -39,4 +39,15 @@ class MetricsTest {
         assertTrue(rendered.contains("gateway_breaker_transitions_total{provider=\"glm\",state=\"open\"} 2"));
         assertTrue(rendered.contains("gateway_breaker_transitions_total{provider=\"deepseek\",state=\"backoff\"} 1"));
     }
+
+    @Test
+    void breakerLabelValuesEscapeExpositionMetacharacters() {
+        // A registry-authored provider name carrying a quote must not corrupt
+        // the exposition line — labels escape backslash, quote, and newline.
+        Metrics metrics = new Metrics();
+        metrics.breakerTransition("gl\"m", "open");
+        String rendered = metrics.render();
+        assertTrue(rendered.contains("gateway_breaker_transitions_total{provider=\"gl\\\"m\",state=\"open\"} 1"),
+                rendered);
+    }
 }

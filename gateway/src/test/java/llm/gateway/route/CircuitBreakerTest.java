@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -210,6 +211,19 @@ class CircuitBreakerTest {
         assertTrue(breaker.allows());
         breaker.recordSuccess();
         assertEquals("closed", breaker.state());
+    }
+
+    @Test
+    void theExpiryWindowRendersHalfOpenWithNoStaleUntil() {
+        breaker.recordFailure(429);
+        assertEquals("backoff", breaker.snapshot().state());
+        assertNotNull(breaker.snapshot().backoffUntil());
+        clock.advance(CircuitBreaker.BACKOFF_SLOT_1);
+        // Past the park's end the observable state is half-open, and the
+        // until instant is gone with it — a rendered past timestamp would
+        // read as a park that is still running.
+        assertEquals("half-open", breaker.snapshot().state());
+        assertNull(breaker.snapshot().backoffUntil());
     }
 
     @Test
