@@ -484,20 +484,3 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   is a one-line registry edit with its own evidence. The 1302-shaped
   negative fixture (trace-id bracket must not parse as a reset time) is
   added to T1's pin list.
-
-- [2026-12-11] **T1 complete, verified, committed.** 13 plan pins + the
-  contract edges the plan text names, all compile-red observed before their
-  implementations. Registry gains `quota_429_markers:` with the glm row
-  (14 documented exhaustion codes, bare strings — the live-probed envelope
-  renders the code as a field and bracketed, so bare matches both) and no
-  minimax row, the comment stating the evidence. `ModelRegistry` gains its
-  5th component; the 9 construction sites swept inside the task. Three pure
-  classes in route/: QuotaMarkers (substring match over markers),
-  ResetTime (delimited renderings only — the 1302 trace-id bracket
-  structurally cannot match; zone-less reads Beijing, no DST), BodyPrefixes
-  (bounded 4096-byte read). One deviation logged by the implementer and
-  endorsed: ResetTime returns empty rather than defaulting — the 6 h
-  default and [0, 24 h] clamp are T2's breaker math, per the plan (the
-  dispatch brief misstated this; the plan outranks it). Full build green;
-  one known-flake en route (stub-server socket race, green in rerun and
-  clean build). Per-task review dispatched with T2.

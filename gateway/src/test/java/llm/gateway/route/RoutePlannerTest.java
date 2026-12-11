@@ -34,7 +34,7 @@ class RoutePlannerTest {
         return new ModelRegistry("test",
                 Map.of("glm-solo", new ModelEntry("glm-solo", "glm", "glm-solo", null)),
                 Map.of("glm", List.of("streaming"), "deepseek", List.of("streaming")),
-                Map.of(), Map.of());
+                Map.of());
     }
 
     @Test

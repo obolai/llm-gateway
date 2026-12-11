@@ -132,8 +132,7 @@ class MessagesHandlerUsagePublishTest {
      */
     private static ModelRegistry pricelessRegistry() {
         ModelRegistry full = Fixtures.registry();
-        return new ModelRegistry(full.version(), full.models(), full.capabilities(), Map.of(),
-                full.quotaMarkers());
+        return new ModelRegistry(full.version(), full.models(), full.capabilities(), Map.of());
     }
 
     @Test

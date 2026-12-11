@@ -176,8 +176,7 @@ class MessagesHandlerBudgetAdjustTest {
      */
     private static ModelRegistry pricelessRegistry() {
         ModelRegistry full = Fixtures.registry();
-        return new ModelRegistry(full.version(), full.models(), full.capabilities(), Map.of(),
-                full.quotaMarkers());
+        return new ModelRegistry(full.version(), full.models(), full.capabilities(), Map.of());
     }
 
     /** As above, for the rates the codec's own validation would never let through. */
@@ -185,8 +184,7 @@ class MessagesHandlerBudgetAdjustTest {
         ModelRegistry full = Fixtures.registry();
         Map<String, PriceEntry> prices = new LinkedHashMap<>(full.prices());
         prices.put("glm-5.3", row);
-        return new ModelRegistry(full.version(), full.models(), full.capabilities(), Map.copyOf(prices),
-                full.quotaMarkers());
+        return new ModelRegistry(full.version(), full.models(), full.capabilities(), Map.copyOf(prices));
     }
 
     /**
@@ -207,8 +205,7 @@ class MessagesHandlerBudgetAdjustTest {
                 return Set.of();
             }
         };
-        return new ModelRegistry(full.version(), full.models(), full.capabilities(), unreadable,
-                full.quotaMarkers());
+        return new ModelRegistry(full.version(), full.models(), full.capabilities(), unreadable);
     }
 
     /**
