@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.PreparedStatement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -79,6 +80,43 @@ class LlmCliTest {
     void unknownCommandFailsWithUsage() {
         assertEquals(2, cli("bogus"));
         assertTrue(lastOutput.contains("usage:"));
+    }
+
+    @Test
+    void usageRendersSeededLedgerRows() throws Exception {
+        String team = "cli-usage-" + System.nanoTime();
+        long teamId = new TeamRepository(DB).create(team, 0);
+        long keyId = new KeyRepository(DB).insert("hash-" + team, teamId, "glm-4.6", 0, 0);
+        try {
+            DB.withConnection(conn -> {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO usage_events(key_id, team_id, session_id, logical_model, provider_model, "
+                                + "provider, input_tokens, output_tokens, cache_creation_input_tokens, "
+                                + "cache_read_input_tokens, cost_micros, price_book_version, ttft_ms, "
+                                + "latency_ms, status, route_reason, ts, request_id) "
+                                + "VALUES (?, ?, 'sess-1', 'glm-4.6', 'glm-4.6', 'glm', 7, 11, 0, 3, 123, "
+                                + "'v1', NULL, 456, 200, 'test', '2026-10-27T12:00:00Z', 'req-cli-usage-1')")) {
+                    ps.setLong(1, keyId);
+                    ps.setLong(2, teamId);
+                    ps.executeUpdate();
+                    return null;
+                }
+            });
+            assertEquals(0, cli("usage", "--team", team));
+            // A CLI reading a response key that is no longer there would print
+            // "no usage events yet" and exit 0 — a silent lie this pin catches.
+            assertTrue(lastOutput.contains("events (newest first)"), lastOutput);
+            assertTrue(lastOutput.contains("costMicros=123"), lastOutput);
+        } finally {
+            // Other suites assert an empty ledger; seeded rows must not outlive the test.
+            DB.withConnection(conn -> {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "DELETE FROM usage_events WHERE request_id LIKE 'req-cli-usage-%'")) {
+                    ps.executeUpdate();
+                    return null;
+                }
+            });
+        }
     }
 
     @Test

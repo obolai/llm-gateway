@@ -22,8 +22,12 @@ public final class Dtos {
     public record TeamView(long teamId, String name, long monthlyBudgetCents) {
     }
 
-    /** Raw usage_events rows (column name → value), serialized as JSON objects with ISO instants. */
-    public record UsageView(List<Map<String, Object>> events) {
+    /**
+     * Ledger response: raw usage_events rows (column name → value, ISO
+     * instants) plus the totals over the same filtered window — priced_rows,
+     * unpriced_rows, cost_micros_sum, snake_case like the row column names.
+     */
+    public record UsageView(List<Map<String, Object>> rows, Map<String, Object> totals) {
     }
 
     private Dtos() {

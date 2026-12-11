@@ -210,13 +210,13 @@ public final class LlmCli {
         appendParam(query, "team", a.flags().get("team"));
         appendParam(query, "day", a.flags().get("day"));
         String qs = query.length() == 0 ? "" : "?" + query;
-        JsonNode events = send(http, base, token, "GET", "/usage" + qs, null).path("events");
-        if (events.isEmpty()) {
+        JsonNode rows = send(http, base, token, "GET", "/usage" + qs, null).path("rows");
+        if (rows.isEmpty()) {
             out("no usage events yet (metering pipeline lands in phase 6)");
             return 0;
         }
-        out(events.size() + " events (newest first):");
-        for (JsonNode e : events) {
+        out(rows.size() + " events (newest first):");
+        for (JsonNode e : rows) {
             out("event " + e.path("id").asLong()
                     + "  key=" + e.path("key_id").asLong()
                     + "  team=" + e.path("team_id").asLong()
