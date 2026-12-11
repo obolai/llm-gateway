@@ -29,11 +29,12 @@
 # MiniMax rows live-verified 2026-12-10 against https://api.minimax.cn/anthropic
 # (MiniMax-M4, non-stream and stream, HTTP 200): usage carries the Anthropic
 # fields, message_start reports zeros and the single message_delta carries the
-# totals, and cache_read_input_tokens IS reported. GLM reports it only on
-# cache hits, which require the client to send cache_control — observed
-# 2026-12-11 through the deployed gateway: 8 832 cache-read tokens once
-# cache_control rode, and Claude Code sends it on system-prompt-bearing
-# requests (3 of 33 sampled), so warm GLM sessions do read cache.
+# totals, and cache_read_input_tokens IS reported. GLM caches by prefix
+# server-side and automatically — no cache_control needed (52/74 responses
+# read cache with zero cache_control sent; docs/notes/glm-usage-dialect.md)
+# — and explicit cache_control rides fine too: 8 832 cache-read tokens
+# observed 2026-12-11 through the deployed gateway once it rode (Claude
+# Code sends it on system-prompt-bearing requests, 3 of 33 sampled).
 # The .cn platform bills CNY (¥5 / ¥20 / ¥0.30 per million); these rows carry
 # the international USD list ($0.80 / $3.10 / $0.05), which runs 10-16% above
 # the CNY rate at current FX, so caps bind slightly early — the conservative

@@ -567,3 +567,17 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   sampling). README routing table follows. The version-assertion pin was
   red at birth (2026-12-11.1 vs the file), the pair assertions reached and
   green after the edit.
+
+- [2026-12-11] **T4 review clean; one truthfulness fix landed.** The
+  failover-body walk confirmed the pairs safe (two attempts structural,
+  thinking-disabled 400 non-retryable and verbatim, the new targets were
+  already failover destinations). The review caught the corrected
+  cache_read comment overclaiming in reverse — "cache hits require
+  cache_control" contradicts the October dialect evidence (52/74 hits,
+  zero cache_control; caching is prefix-automatic server-side) — the
+  sentence now states both sides honestly. Spec P6-6's rationale dropped
+  its stale quota-classification wording. Pin-fidelity note recorded: the
+  zero-Redis-route-path pin shipped with an unlimited key (route-path-zero
+  absent enforcement) rather than the plan's limited key
+  (zero-beyond-enforcement); the named claim holds, the stronger variant
+  remains unpinned.
