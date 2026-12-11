@@ -399,6 +399,131 @@ fi
 echo "enforcement TTLs: rl=${RL_TTL}s budget-day=${BUDGET_TTL}s"
 curl -fsS -X DELETE "$ADMIN/keys/$RPM_KEY_ID" -H "authorization: Bearer $ADMIN_TOKEN" > /dev/null
 
+echo "== usage ledger keeps up with live traffic"
+# One more real request through the ephemeral key, then its request id is
+# awaited in the ledger. The ids this key completed before the request fires
+# are excluded, so an earlier 200 through the same key can never stand in for
+# this one — with two replicas, a plain `tail -1` over the concatenated pod
+# logs can pick the other pod's older line.
+SEEN_IDS=$(gateway_logs | grep '"event":"request"' | grep "\"keyId\":\"$KEY_ID\"" | grep '"status":200' \
+  | python3 -c 'import json,sys
+ids = set()
+for line in sys.stdin:
+    try:
+        ids.add(json.loads(line)["requestId"])
+    except (ValueError, KeyError):
+        pass
+print(" ".join(sorted(ids)))' || true)
+CODE=$(gateway_request "$KEY" /tmp/llm-smoke-metered)
+case "$CODE" in
+  200) ;;
+  TRANSPORT)
+    echo "metered request never reached the gateway: transport failures, no HTTP status"
+    exit 1
+    ;;
+  *)
+    echo "expected 200 for the metered request, got $CODE"
+    exit 1
+    ;;
+esac
+python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["usage"]; assert u.get("output_tokens",0)>0, u' /tmp/llm-smoke-metered.body
+
+RID=""
+for _ in $(seq 1 10); do
+  RID=$(gateway_logs | grep '"event":"request"' | grep "\"keyId\":\"$KEY_ID\"" | grep '"status":200' \
+    | python3 -c 'import json,sys
+seen = set(sys.argv[1].split())
+for line in sys.stdin:
+    try:
+        rid = json.loads(line)["requestId"]
+    except (ValueError, KeyError):
+        continue
+    if rid not in seen:
+        print(rid)
+        break' "$SEEN_IDS" || true)
+  if [ -n "$RID" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ -z "$RID" ]; then
+  echo "no new request line for key id $KEY_ID in gateway logs"
+  exit 1
+fi
+
+# The meter stamps the event with the registry version the gateway logged at
+# startup; the row must carry the same one. A restarted pod logs the line more
+# than once, so the last startup's is the one to take.
+REGISTRY_VERSION=$(printf '%s' "$LOADED" | tail -1 \
+  | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["version"])')
+
+# Prints WAIT while the row has not landed, a summary once it has, and exits
+# nonzero the moment a row is present but wrong — a wrong price book or an
+# inconsistent totals block does not fix itself by waiting.
+usage_row_check() { # json-file, request-id, registry-version
+  python3 -c 'import json,sys
+doc = json.load(open(sys.argv[1]))
+rid, want = sys.argv[2], sys.argv[3]
+row = next((r for r in doc.get("rows", []) if r.get("request_id") == rid), None)
+if row is None:
+    print("WAIT")
+    raise SystemExit(0)
+cost = row.get("cost_micros")
+if not isinstance(cost, (int, float)):
+    raise SystemExit(f"ledger row for {rid} is unpriced: cost_micros={cost!r}")
+pbv = row.get("price_book_version")
+if pbv != want:
+    raise SystemExit(f"ledger row for {rid} has price_book_version {pbv!r}, expected {want!r}")
+totals = doc.get("totals", {})
+total, priced, unpriced = totals.get("cost_micros_sum"), totals.get("priced_rows"), totals.get("unpriced_rows")
+if not isinstance(total, (int, float)) or total < cost:
+    raise SystemExit(f"totals disagree with the row: cost_micros_sum={total!r}, row cost {cost}")
+if not isinstance(priced, int) or priced < 1:
+    raise SystemExit(f"totals disagree with the row: priced_rows={priced!r}")
+print(f"ledger row for {rid}: cost_micros={cost} price_book_version={pbv}"
+      f"; totals: cost_micros_sum={total} priced_rows={priced} unpriced_rows={unpriced}")' "$1" "$2" "$3"
+}
+
+# The consumer polls at 500ms and inserts within one loop step, so a row that
+# never appears within 30s is a stalled pipeline, not a slow one.
+LEDGER="waiting"
+LAST_FETCH="none"
+for _ in $(seq 1 15); do
+  if FETCH=$(curl -fsS "$ADMIN/usage?team=$TEAM" \
+      -H "authorization: Bearer $ADMIN_TOKEN" 2>&1); then
+    printf '%s' "$FETCH" > /tmp/llm-smoke-usage.json
+    if ! CHECK=$(usage_row_check /tmp/llm-smoke-usage.json "$RID" "$REGISTRY_VERSION" 2>&1); then
+      printf '%s\n' "$CHECK"
+      exit 1
+    fi
+    if [ "$CHECK" != "WAIT" ]; then
+      LEDGER="$CHECK"
+      break
+    fi
+  else
+    LAST_FETCH="$FETCH"
+  fi
+  sleep 2
+done
+if [ "$LEDGER" = "waiting" ]; then
+  echo "request $RID never landed in the usage ledger within 30s (last /usage fetch: $LAST_FETCH)"
+  exit 1
+fi
+printf '%s\n' "$LEDGER"
+
+# Real Redis state, not just the api's word for it: the gateway really
+# published. Entries outlive the consumer's read — only the stream's MAXLEN
+# trim removes them — so the length only grows. The ledger rows this run
+# wrote likewise stay behind after the smoke: they are the record, not
+# fixture data, so smoke runs accumulating rows is deliberate and no leg
+# deletes them.
+EVENTS=$(kubectl -n llm exec deployment/redis -- redis-cli XLEN usage:events)
+if [ "$EVENTS" -le 0 ]; then
+  echo "redis usage:events is empty — the gateway never published anything"
+  exit 1
+fi
+echo "redis usage:events length: $EVENTS"
+
 echo "== revoked key no longer authenticates"
 curl -fsS -X DELETE "$ADMIN/keys/$KEY_ID" -H "authorization: Bearer $ADMIN_TOKEN" > /dev/null
 # A gateway replica may still authenticate the key from its 60s policy cache,

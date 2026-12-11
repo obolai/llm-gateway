@@ -29,7 +29,7 @@ public final class UsageRepository {
     private static final String COLUMNS = "e.id, e.key_id, e.team_id, e.session_id, e.logical_model, "
             + "e.provider_model, e.provider, e.input_tokens, e.output_tokens, e.cache_creation_input_tokens, "
             + "e.cache_read_input_tokens, e.cost_micros, e.price_book_version, e.ttft_ms, e.latency_ms, "
-            + "e.status, e.route_reason, e.ts";
+            + "e.status, e.route_reason, e.ts, e.request_id";
 
     private final Database db;
 
@@ -167,6 +167,8 @@ public final class UsageRepository {
         row.put("status", rs.getInt("status"));
         row.put("route_reason", rs.getString("route_reason"));
         row.put("ts", rs.getTimestamp("ts").toInstant());
+        // The one id a reader can join back to the gateway's request log.
+        row.put("request_id", rs.getString("request_id"));
         return row;
     }
 }

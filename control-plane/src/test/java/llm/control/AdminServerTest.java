@@ -242,13 +242,18 @@ class AdminServerTest {
             assertEquals(350, totals.path("cost_micros_sum").asLong());
             assertEquals(3, whole.path("rows").size());
             // The unpriced row lists its cost as null — getLong would have
-            // shown 0, and an unpriceable request is not a free one.
+            // shown 0, and an unpriceable request is not a free one. The found
+            // flag also pins that rows carry request_id at all: it is the
+            // ledger's join key, the one readers match rows by.
+            boolean unpricedRowSeen = false;
             for (JsonNode row : whole.path("rows")) {
                 if ("req-admin-totals-c".equals(row.path("request_id").asText())) {
                     assertTrue(row.path("cost_micros").isNull(),
                             () -> "unpriced row renders cost as " + row.path("cost_micros"));
+                    unpricedRowSeen = true;
                 }
             }
+            assertTrue(unpricedRowSeen, "rows must carry request_id");
 
             // The day filter narrows totals and rows to the same window, so a
             // filtered query never shows whole-table numbers beside its rows.
