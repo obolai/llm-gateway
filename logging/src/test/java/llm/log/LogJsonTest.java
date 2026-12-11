@@ -1,5 +1,6 @@
 package llm.log;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
@@ -136,6 +137,24 @@ class LogJsonTest {
         public StackTraceElement[] getStackTrace() {
             throw new UnsupportedOperationException("no trace");
         }
+    }
+
+    @Test
+    void aVerbatimValueIsWrittenWholeWhileAPlainStringIsStillCut() throws IOException {
+        // The length cut guards against accidental long values reaching a
+        // line. A caller holding an explicit, sanctioned bound for its text
+        // marks it Verbatim and the renderer writes it whole — so both are
+        // pinned: the guard holds for plain strings and waives only for the
+        // marked kind.
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("plain", "p".repeat(1_500));
+        fields.put("whole", new Verbatim("s".repeat(1_500)));
+        String line = LogJson.serialize(
+                new LogEvent(TIME, LogLevel.DEBUG, "gateway", "request", fields, null));
+
+        JsonNode node = new ObjectMapper().readTree(line);
+        assertEquals("p".repeat(1_000) + "…", node.path("plain").asText(), line);
+        assertEquals("s".repeat(1_500), node.path("whole").asText(), line);
     }
 
     @Test

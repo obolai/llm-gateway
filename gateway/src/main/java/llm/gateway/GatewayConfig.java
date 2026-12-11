@@ -5,6 +5,7 @@ import llm.contract.RegistryCodec;
 import llm.gateway.auth.KeyPolicySource;
 import llm.gateway.auth.PostgresKeyPolicySource;
 import llm.gateway.auth.StaticKeyPolicySource;
+import llm.gateway.body.DebugBodies;
 import llm.gateway.proxy.ProviderConfig;
 import llm.log.Log;
 import llm.log.LogJson;
@@ -29,7 +30,7 @@ import java.util.TreeMap;
 public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry registry,
                             Map<String, ProviderConfig> providers,
                             Map<String, String> providerUrls,     // name → base URL, credentials stripped, sorted
-                            EnforcementSettings enforcement) {
+                            EnforcementSettings enforcement, boolean debugBodies) {
 
     public GatewayConfig {
         // Copied and sealed, in the order given: the loaded config is shared
@@ -80,10 +81,29 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
         int port = port(env, failures);
         KeyPolicySource authSource = authSource(env, failures);
         log.info("starting", "port", port);
+        boolean debugBodies = debugBodies(env, log, failures);
         ProviderSetup startup = providers(env, log, failures);
         ModelRegistry registry = registry(env, log, failures);
         return new GatewayConfig(port, authSource, registry, startup.configs(), startup.urls(),
-                enforcementSettings(env, failures));
+                enforcementSettings(env, failures), debugBodies);
+    }
+
+    /**
+     * The body debugger's switch: exactly true or false, nothing else. A
+     * near-miss would silently pick a side of an exposure this knob exists
+     * to make deliberate, so garbage is one startup failure like any other.
+     * On, startup warns exactly once — the line is what names the exposure.
+     */
+    private static boolean debugBodies(Map<String, String> env, Log log, StartupFailures failures) {
+        String value = env(env, "GATEWAY_DEBUG_BODIES", "false");
+        if (!"true".equals(value) && !"false".equals(value)) {
+            throw failures.fail("GATEWAY_DEBUG_BODIES '" + LogJson.echo(value) + "' is not true or false");
+        }
+        boolean enabled = "true".equals(value);
+        if (enabled) {
+            log.warn("debug_bodies_enabled", "capBytes", DebugBodies.MAX_BODY_BYTES);
+        }
+        return enabled;
     }
 
     private static int port(Map<String, String> env, StartupFailures failures) {

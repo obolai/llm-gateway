@@ -1,6 +1,7 @@
 package llm.gateway;
 
 import llm.contract.UsageJson;
+import llm.gateway.body.DebugBodies;
 import llm.gateway.enforce.Enforcement;
 import llm.gateway.enforce.EnforcementConfig;
 import llm.gateway.meter.UsagePublisher;
@@ -54,6 +55,7 @@ public final class Main {
                             new Providers(config.providers()), new AnthropicProviderClient(),
                             new Breakers(Clock.systemUTC()), metrics, enforcement,
                             usagePublisher::publish,
+                            new DebugBodies(config.debugBodies()),
                             log),
                     new ModelsHandler(config.authSource(), config.registry(), log),
                     metrics);
