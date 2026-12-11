@@ -44,7 +44,7 @@ export ANTHROPIC_MODEL=<logical model, e.g. glm-4.6 or alias>
 | D7 | The body is opaque bytes. The **one** sanctioned rewrite is the `model` field, in a deliberate, logged code path (route/failover). `anthropic-version`/`anthropic-beta` forwarded faithfully | Re-serialization silently kills prompt caching (cache is a prefix byte-match); unknown-field dropping silently kills features | Parse-normalize-reserialize ("semantically identical, different bytes" — cache miss every turn) |
 | D8 | Session affinity lives in the gateway: affinity key = session part of `metadata.user_id`, fallback = virtual key; Redis map `session → home provider`, 60min sliding TTL; failover **moves the home** | Cache entries live inside the provider that served them; random per-request bouncing = caching disabled; TTL expiry aligns with the 1h cache TTL (cold anyway); stickiness is a preference, never a pin | LB stickiness (Claude Code carries no cookies); hard pinning (blocks availability) |
 | D9 | Retry only before the first byte reaches the client: pre-stream connection errors / 429 / 5xx → jittered backoff honoring `Retry-After`, max 2 attempts, then failover. No retry once streaming began | A half-sent SSE stream cannot be replayed | Mid-stream retry (duplicated output, corrupted client state) |
-| D10 | Metering: tee-parsed usage (never buffered) → Redis Streams → consumer-group in control-plane → Postgres ledger; price book version stamped per event; consumer corrects the pre-flight budget estimate | Async keeps metering off the hot path; the stream buys durability + replay; versioned prices give correct historical cost | Write ledger synchronously per request (hot-path latency + coupling); meter from provider dashboards (no identity join) |
+| D10 | Metering: tee-parsed usage (never buffered) → Redis Streams → consumer-group in control-plane → Postgres ledger; price book version stamped per event; the ledger is record, not enforcement — the gateway stamps the cost and settles its own pre-flight estimate, and rebuild-from-ledger is deferred — when to rebuild is a separate decision the metering spec leaves open | Async keeps metering off the hot path; the stream buys durability + replay; versioned prices give correct historical cost | Write ledger synchronously per request (hot-path latency + coupling); meter from provider dashboards (no identity join) |
 | D11 | Fail-closed on config: missing provider key ⇒ that provider is not routed to (a visible route decision, logged), never a silent fallback. Secrets only via K8s Secret/env; virtual keys stored SHA-256 hashed, shown once; every admin mutation writes an audit row; no payload logging (metadata only); 32MB body cap enforced before buffering | Ports genie repo rules 13 (security) to this service | Fail-open routing (silent behavior change under misconfig) |
 | D12 | kind cluster, full sim: 2 gateway replicas, StatefulSet Postgres, Redis, kustomize base/overlay, Makefile workflow (`up/down/deploy/smoke-lite/test/db-forward`), NodePort north edge | Mirrors genie's deployment pattern; 2 replicas force the shared-state correctness questions (affinity, rate limits, budgets) to have real answers | docker compose (single process hides exactly those questions) |
 | D13 | v1 non-goals documented as plug-in points, not omissions: SSO/OIDC key issuance, TLS/WAF front door, Grafana dashboards, invoice reconciliation, multi-region | The PoC learns the request-path and metering substance; the edges are where production infra plugs in, and the spec marks the seams | Building them (scope); pretending they don't exist (unmarked seams) |
@@ -66,7 +66,8 @@ gateway ×2 (Deployment, plain JDK, virtual threads)
 control-plane (Deployment)
   ├── admin API: keys, teams, budgets, audit      (writes Postgres)
   ├── metering consumer: Redis Streams consumer group → Postgres usage_events
-  │                    (price book YAML, version stamped; corrects budget estimate)
+  │                    (price book version stamped by the gateway; record only —
+  │                     budget enforcement stays in the gateway)
   └── llm CLI (same module): llm key create · llm usage · llm keys
 
 model-registry/  → ConfigMap → gateway + control-plane
@@ -171,8 +172,10 @@ gateway ──XADD──► Redis Stream usage:events
   spike: verify actual usage shapes of both Anthropic-compatible endpoints.**
 - Price book: versioned YAML (per model: input/output/cache-write/cache-read
   unit cost), version stamped onto every ledger row at write time.
-- Budget correction: consumer rewrites the Redis counter's pre-flight overshoot
-  with real usage cost.
+- Budget correction: the gateway replaces its own pre-flight estimate with the
+  real usage cost after the response. The ledger never feeds enforcement back —
+  rebuild-from-ledger is deferred, and when to rebuild is a separate decision
+  the metering spec leaves open.
 - Soft alert at 80% of a budget (log + metric), hard 429 at 100%.
 
 ## Control plane
@@ -309,3 +312,11 @@ genie's k8s way, verbatim pattern:
   and is the near-term want; affinity re-assessed as rare-event insurance
   (failover cache migration, per-replica breaker divergence), not a daily
   saver. Decision content unchanged; execution order only.
+- 2026-12-11 — D10 narrowed by the metering spec (`2026-12-10-metering`,
+  M3 and the out-of-scope "Rebuild from ledger" bullet): the consumer never
+  corrects the pre-flight budget estimate — the gateway stamps the cost it
+  already computes, and its own correction settles the reservation. The
+  ledger is record, not enforcement; rebuild-from-ledger stays deferred —
+  when to rebuild is a separate decision the metering spec leaves open. The
+  D10 Decision cell, the architecture note, and the metering-pipeline
+  budget-correction bullet now say so; the pipeline shape itself is unchanged.

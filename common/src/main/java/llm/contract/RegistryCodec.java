@@ -22,6 +22,9 @@ import java.util.regex.Pattern;
 public final class RegistryCodec {
 
     private static final Pattern CANONICAL_ID = Pattern.compile("[a-z0-9][a-z0-9.-]*");
+    // The ledger sums cost as a single unit; the unit is fixed where prices
+    // enter, so anything but this exact string is refused at load.
+    private static final String LEDGER_CURRENCY = "USD";
     // Duplicate keys in a hand-edited registry must fail loudly; last-wins
     // would silently override a price entry.
     private static final ObjectMapper YAML = new ObjectMapper(
@@ -152,6 +155,11 @@ public final class RegistryCodec {
             BigDecimal cacheRead = decimal(node.get("cache_read"));
             if (currency == null || input == null || output == null || cacheWrite == null || cacheRead == null) {
                 problems.add("price entry missing currency or a rate: " + id);
+                continue;
+            }
+            if (!LEDGER_CURRENCY.equals(currency)) {
+                problems.add("price row currency must be " + LEDGER_CURRENCY
+                        + ", got: " + currency + " for id " + id);
                 continue;
             }
             prices.put(id.toLowerCase(Locale.ROOT),

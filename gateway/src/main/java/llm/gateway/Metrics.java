@@ -20,6 +20,11 @@ public final class Metrics {
         counters.computeIfAbsent("gateway_usage_events_total", k -> new LongAdder()).increment();
     }
 
+    /** A usage event that could not be appended to the ledger stream; the request it metered still succeeded. */
+    public void usageEventDropped() {
+        counters.computeIfAbsent("gateway_usage_events_dropped_total", k -> new LongAdder()).increment();
+    }
+
     /** Redis could not be asked about a key's request rate; it degraded to unlimited for that check. */
     public void enforcementDegraded() {
         counters.computeIfAbsent("gateway_enforcement_degraded_total", k -> new LongAdder()).increment();
@@ -43,6 +48,7 @@ public final class Metrics {
         StringBuilder out = new StringBuilder();
         out.append("# TYPE gateway_requests_total counter\n");
         out.append("# TYPE gateway_usage_events_total counter\n");
+        out.append("# TYPE gateway_usage_events_dropped_total counter\n");
         out.append("# TYPE gateway_enforcement_degraded_total counter\n");
         out.append("# TYPE gateway_budget_soft_alerts_total counter\n");
         out.append("# TYPE gateway_budget_adjust_failures_total counter\n");

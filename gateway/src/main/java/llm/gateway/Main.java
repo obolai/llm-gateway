@@ -3,6 +3,7 @@ package llm.gateway;
 import llm.contract.UsageJson;
 import llm.gateway.enforce.Enforcement;
 import llm.gateway.enforce.EnforcementConfig;
+import llm.gateway.meter.UsagePublisher;
 import llm.gateway.proxy.AnthropicProviderClient;
 import llm.gateway.proxy.Providers;
 import llm.gateway.redis.Resp2Client;
@@ -31,19 +32,24 @@ public final class Main {
         GatewayConfig.EnforcementSettings enforcementSettings = config.enforcement();
         // The pool allocates no sockets until a first call borrows one, so the
         // counters' wiring comes up with the process, not with a connection.
-        Enforcement enforcement = new Enforcement(
-                new Resp2Client(enforcementSettings.redisHost(), enforcementSettings.redisPort(),
-                        enforcementSettings.redisPoolSize(),
-                        Duration.ofMillis(enforcementSettings.redisReadTimeoutMs())),
-                Clock.systemUTC(), new EnforcementConfig(enforcementSettings.budgetEstimateMicros()),
-                metrics, log);
+        // One client for the whole process: the admission checks, the
+        // post-response corrections, and the usage-event publishes all borrow
+        // from the same pool, so Redis stays one pool's worth of sockets.
+        Resp2Client redis = new Resp2Client(enforcementSettings.redisHost(),
+                enforcementSettings.redisPort(), enforcementSettings.redisPoolSize(),
+                Duration.ofMillis(enforcementSettings.redisReadTimeoutMs()));
+        Enforcement enforcement = new Enforcement(redis, Clock.systemUTC(),
+                new EnforcementConfig(enforcementSettings.budgetEstimateMicros()), metrics, log);
+        // Usage events leave the process on the same Redis the counters live
+        // on, bound so a stopped ledger consumer costs depth, not the request.
+        UsagePublisher usagePublisher = new UsagePublisher(redis, UsageJson::serialize, metrics, log);
         HttpGatewayServer server;
         try {
             server = new HttpGatewayServer(config.port(),
                     new MessagesHandler(config.authSource(), config.registry(),
                             new Providers(config.providers()), new AnthropicProviderClient(),
                             new Breakers(Clock.systemUTC()), metrics, enforcement,
-                            event -> System.out.println(UsageJson.serialize(event)),
+                            usagePublisher::publish,
                             log),
                     new ModelsHandler(config.authSource(), config.registry(), log),
                     metrics);

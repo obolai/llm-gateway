@@ -276,8 +276,9 @@ public final class AdminServer implements AutoCloseable {
     private void usage(HttpExchange exchange) throws IOException {
         Map<String, String> params = query(exchange.getRequestURI().getRawQuery());
         try {
-            List<Map<String, Object>> events = usage.recent(params.get("team"), params.get("day"));
-            respond(exchange, 200, AdminJson.MAPPER.writeValueAsBytes(new UsageView(events)));
+            List<Map<String, Object>> rows = usage.recent(params.get("team"), params.get("day"));
+            Map<String, Object> totals = usage.totals(params.get("team"), params.get("day"));
+            respond(exchange, 200, AdminJson.MAPPER.writeValueAsBytes(new UsageView(rows, totals)));
         } catch (IllegalArgumentException e) {
             respond(exchange, 400, AdminErrors.error(400, "invalid_request", e.getMessage(),
                     "day must be an ISO date like 2026-10-27; team is an exact team name"));

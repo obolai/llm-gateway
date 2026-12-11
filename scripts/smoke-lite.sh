@@ -195,9 +195,13 @@ if [ -z "$REQUEST_LINE" ]; then
   exit 1
 fi
 RID=$(printf '%s' "$REQUEST_LINE" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["requestId"])')
-# A pod that vanished since the listing fails its own log read; its failure
-# must not fail the join, which only needs the usage line that was found.
-if ! { gateway_logs || true; } | grep "$RID" | grep -q '"inputTokens"'; then
+# The usage event lives in the usage:events stream now, not in gateway logs.
+# XRANGE prints every surviving entry raw (one field per line); the grep
+# matches this request's event JSON on the id the request line carries, and
+# reads the whole stream (no -q) so a still-writing redis-cli cannot die on
+# a closed pipe and fail a join that matched.
+if ! kubectl -n llm exec deployment/redis -- redis-cli --raw XRANGE usage:events - + \
+    | grep -F "\"requestId\":\"$RID\"" > /dev/null; then
   echo "request $RID has a request line but no usage event carrying its id"
   exit 1
 fi
@@ -248,9 +252,15 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   esac
   SERVED=$(python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["usage"]; assert u.get("output_tokens",0)>0, u; print("served")' /tmp/llm-smoke-failover.body)
   echo "failover response: $SERVED"
-  kubectl -n llm get pods -l app=gateway -o name \
-    | while read -r POD; do kubectl -n llm logs "${POD#pod/}" --since=2m 2>/dev/null; done \
-    | grep '"routeReason":"failover"' | grep '"inputTokens"' | tail -1 \
+  # The failover usage event is asserted from the stream, not the pod logs:
+  # this run's key id names it, and it must carry parsed tokens — the old
+  # '"inputTokens"' meaning, kept.
+  if ! FAILOVER_EVENT=$(kubectl -n llm exec deployment/redis -- redis-cli --raw XRANGE usage:events - + \
+      | grep '"routeReason":"failover"' | grep '"inputTokens"' | grep "\"keyId\":\"$KEY_ID\"" | tail -1); then
+    echo "no failover usage event carrying inputTokens for key id $KEY_ID in usage:events"
+    exit 1
+  fi
+  printf '%s\n' "$FAILOVER_EVENT" \
     | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("failover metered:", e["provider"], e["providerModel"], e["routeReason"])'
   gateway_logs | grep '"event":"attempt_failed"' | grep '"provider":"glm"' | tail -1 \
     | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("glm attempt failed:", e.get("upstreamStatus") or e.get("error"))'
@@ -398,6 +408,140 @@ if [ "$RL_TTL" -le 0 ] || [ "$BUDGET_TTL" -le 0 ]; then
 fi
 echo "enforcement TTLs: rl=${RL_TTL}s budget-day=${BUDGET_TTL}s"
 curl -fsS -X DELETE "$ADMIN/keys/$RPM_KEY_ID" -H "authorization: Bearer $ADMIN_TOKEN" > /dev/null
+
+echo "== usage ledger keeps up with live traffic"
+# One more real request through the ephemeral key, then its request id is
+# awaited in the ledger. The ids this key completed before the request fires
+# are excluded, so an earlier 200 through the same key can never stand in for
+# this one — with two replicas, a plain `tail -1` over the concatenated pod
+# logs can pick the other pod's older line.
+SEEN_IDS=$(gateway_logs | grep '"event":"request"' | grep "\"keyId\":\"$KEY_ID\"" | grep '"status":200' \
+  | python3 -c 'import json,sys
+ids = set()
+for line in sys.stdin:
+    try:
+        ids.add(json.loads(line)["requestId"])
+    except (ValueError, KeyError):
+        pass
+print(" ".join(sorted(ids)))' || true)
+CODE=$(gateway_request "$KEY" /tmp/llm-smoke-metered)
+case "$CODE" in
+  200) ;;
+  TRANSPORT)
+    echo "metered request never reached the gateway: transport failures, no HTTP status"
+    exit 1
+    ;;
+  *)
+    echo "expected 200 for the metered request, got $CODE"
+    exit 1
+    ;;
+esac
+python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["usage"]; assert u.get("output_tokens",0)>0, u' /tmp/llm-smoke-metered.body
+
+RID=""
+for _ in $(seq 1 10); do
+  # The unseen id taken is the NEWEST by the line's time, not the first
+  # found: a pod whose log read failed during the snapshot contributes
+  # nothing to the seen set, and an older request's already-landed ledger
+  # row must not satisfy this leg — only the request it just fired may.
+  RID=$(gateway_logs | grep '"event":"request"' | grep "\"keyId\":\"$KEY_ID\"" | grep '"status":200' \
+    | python3 -c 'import json,sys
+seen = set(sys.argv[1].split())
+newest = None
+for line in sys.stdin:
+    try:
+        doc = json.loads(line)
+        rid = doc["requestId"]
+    except (ValueError, KeyError):
+        continue
+    if rid in seen:
+        continue
+    when = doc.get("time", "")
+    if newest is None or when >= newest[0]:
+        newest = (when, rid)
+print(newest[1] if newest else "")' "$SEEN_IDS" || true)
+  if [ -n "$RID" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ -z "$RID" ]; then
+  echo "no new request line for key id $KEY_ID in gateway logs"
+  exit 1
+fi
+
+# The meter stamps the event with the registry version the gateway logged at
+# startup; the row must carry the same one. A restarted pod logs the line more
+# than once, so the last startup's is the one to take.
+REGISTRY_VERSION=$(printf '%s' "$LOADED" | tail -1 \
+  | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["version"])')
+
+# Prints WAIT while the row has not landed, a summary once it has, and exits
+# nonzero the moment a row is present but wrong — a wrong price book or an
+# inconsistent totals block does not fix itself by waiting.
+usage_row_check() { # json-file, request-id, registry-version
+  python3 -c 'import json,sys
+doc = json.load(open(sys.argv[1]))
+rid, want = sys.argv[2], sys.argv[3]
+row = next((r for r in doc.get("rows", []) if r.get("request_id") == rid), None)
+if row is None:
+    print("WAIT")
+    raise SystemExit(0)
+cost = row.get("cost_micros")
+if not isinstance(cost, (int, float)):
+    raise SystemExit(f"ledger row for {rid} is unpriced: cost_micros={cost!r}")
+pbv = row.get("price_book_version")
+if pbv != want:
+    raise SystemExit(f"ledger row for {rid} has price_book_version {pbv!r}, expected {want!r}")
+totals = doc.get("totals", {})
+total, priced, unpriced = totals.get("cost_micros_sum"), totals.get("priced_rows"), totals.get("unpriced_rows")
+if not isinstance(total, (int, float)) or total < cost:
+    raise SystemExit(f"totals disagree with the row: cost_micros_sum={total!r}, row cost {cost}")
+if not isinstance(priced, int) or priced < 1:
+    raise SystemExit(f"totals disagree with the row: priced_rows={priced!r}")
+print(f"ledger row for {rid}: cost_micros={cost} price_book_version={pbv}"
+      f"; totals: cost_micros_sum={total} priced_rows={priced} unpriced_rows={unpriced}")' "$1" "$2" "$3"
+}
+
+# The consumer polls at 500ms and inserts within one loop step, so a row that
+# never appears within 30s is a stalled pipeline, not a slow one.
+LEDGER="waiting"
+LAST_FETCH="none"
+for _ in $(seq 1 15); do
+  if FETCH=$(curl -fsS "$ADMIN/usage?team=$TEAM" \
+      -H "authorization: Bearer $ADMIN_TOKEN" 2>&1); then
+    printf '%s' "$FETCH" > /tmp/llm-smoke-usage.json
+    if ! CHECK=$(usage_row_check /tmp/llm-smoke-usage.json "$RID" "$REGISTRY_VERSION" 2>&1); then
+      printf '%s\n' "$CHECK"
+      exit 1
+    fi
+    if [ "$CHECK" != "WAIT" ]; then
+      LEDGER="$CHECK"
+      break
+    fi
+  else
+    LAST_FETCH="$FETCH"
+  fi
+  sleep 2
+done
+if [ "$LEDGER" = "waiting" ]; then
+  echo "request $RID never landed in the usage ledger within 30s (last /usage fetch: $LAST_FETCH)"
+  exit 1
+fi
+printf '%s\n' "$LEDGER"
+
+# Real Redis state, not just the api's word for it: the gateway really
+# published. Entries outlive the consumer's read — only the stream's MAXLEN
+# trim removes them — so the length only grows. The ledger rows this run
+# wrote likewise stay behind after the smoke: they are the record, not
+# fixture data, so smoke runs accumulating rows is deliberate and no leg
+# deletes them.
+EVENTS=$(kubectl -n llm exec deployment/redis -- redis-cli XLEN usage:events)
+if [ "$EVENTS" -le 0 ]; then
+  echo "redis usage:events is empty — the gateway never published anything"
+  exit 1
+fi
+echo "redis usage:events length: $EVENTS"
 
 echo "== revoked key no longer authenticates"
 curl -fsS -X DELETE "$ADMIN/keys/$KEY_ID" -H "authorization: Bearer $ADMIN_TOKEN" > /dev/null

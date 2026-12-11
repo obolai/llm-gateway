@@ -12,7 +12,8 @@ import java.util.Map;
  * startup-failure rule — one ERROR line, exit code 2 — so a control plane
  * without its database or token never serves.
  */
-public record AdminConfig(String dbUrl, String dbUser, String dbPassword, String adminToken, int port) {
+public record AdminConfig(String dbUrl, String dbUser, String dbPassword, String adminToken, int port,
+                          String redisHost, int redisPort) {
 
     /** The ports a socket can bind. */
     private static final int MIN_PORT = 1;
@@ -24,8 +25,10 @@ public record AdminConfig(String dbUrl, String dbUser, String dbPassword, String
         String dbUser = require(env, "LLM_PG_USER", failures);
         String dbPassword = require(env, "LLM_PG_PASSWORD", failures);
         int port = port(env, failures);
+        int redisPort = redisPort(env, failures);
         log.info("starting", "port", port);
-        return new AdminConfig(dbUrl, dbUser, dbPassword, adminToken, port);
+        return new AdminConfig(dbUrl, dbUser, dbPassword, adminToken, port,
+                env(env, "REDIS_HOST", "redis"), redisPort);
     }
 
     private static String require(Map<String, String> env, String name, StartupFailures failures) {
@@ -42,6 +45,15 @@ public record AdminConfig(String dbUrl, String dbUser, String dbPassword, String
             // The value is quoted in part: a port variable holding something
             // else may be holding a credential pasted into the wrong place.
             throw failures.fail("LLM_ADMIN_PORT '" + LogJson.echo(value) + "' is not a port number");
+        }
+        return Integer.parseInt(value);
+    }
+
+    /** Where the usage-event stream lives; the ledger consumer reads it, not the admin API. */
+    private static int redisPort(Map<String, String> env, StartupFailures failures) {
+        String value = env(env, "REDIS_PORT", "6379");
+        if (!isPort(value)) {
+            throw failures.fail("REDIS_PORT '" + LogJson.echo(value) + "' is not a port number");
         }
         return Integer.parseInt(value);
     }

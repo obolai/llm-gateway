@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -16,6 +17,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MigrationsTest {
@@ -27,20 +29,85 @@ class MigrationsTest {
         List<String> second = new Migrations(db).run();
 
         // Every test class shares one TestPg Postgres and class order is
-        // unspecified, so another class's @BeforeAll may have applied V1
-        // already. The load-bearing claims hold either way: this call applied
-        // at most V1, a re-run applies nothing, and V1 is recorded exactly once.
-        assertTrue(first.isEmpty() || first.equals(List.of("1")),
-                "first run applies V1 only when the shared Postgres has not seen it");
+        // unspecified, so another class's @BeforeAll may have applied the
+        // schema already. The load-bearing claims hold either way: this call
+        // applied at most the whole script set, a re-run applies nothing, and
+        // every version is recorded exactly once.
+        assertTrue(first.isEmpty() || first.equals(List.of("1", "2")),
+                "first run applies every script only when the shared Postgres has not seen them");
         assertEquals(List.of(), second, "re-run must apply nothing");
-        assertEquals(List.of("1"), appliedVersions(db));
+        assertEquals(List.of("1", "2"), appliedVersions(db));
 
         db.withConnection(conn -> {
             for (String table : new String[]{"teams", "keys", "usage_events", "admin_audit"}) {
-                assertTrue(tableExists(conn, table), table + " should exist after V1");
+                assertTrue(tableExists(conn, table), table + " should exist after the scripts");
             }
             return null;
         });
+    }
+
+    /**
+     * The metering shape of the ledger: request_id arrives NOT NULL and
+     * UNIQUE (a redelivered event must land as one row, not two), and
+     * cost_micros loses its NOT NULL (an unpriced request is recorded with
+     * tokens and a NULL cost rather than rejected or invented). Asserted
+     * behaviorally — both inserts below fail against the pre-migration
+     * column rules — plus the nullability metadata for request_id.
+     */
+    @Test
+    void meteringColumnsLandOnUsageEvents() {
+        Database db = TestPg.database();
+        new Migrations(db).run();
+        String requestId = "metering-migration-test-1";
+
+        db.withConnection(conn -> {
+            try {
+                assertEquals("NO", nullability(conn, "request_id"),
+                        "request_id must be NOT NULL");
+                assertEquals("YES", nullability(conn, "cost_micros"),
+                        "cost_micros must be nullable");
+
+                // NULL cost accepted: the NOT NULL rule is gone.
+                insertUsageRow(conn, requestId);
+                // The same request_id twice is one row, not two.
+                assertThrows(SQLException.class, () -> insertUsageRow(conn, requestId),
+                        "request_id must be UNIQUE");
+
+                try (ResultSet rs = conn.createStatement().executeQuery(
+                        "SELECT cost_micros FROM usage_events WHERE request_id = '" + requestId + "'")) {
+                    assertTrue(rs.next(), "the unpriced row should be readable");
+                    rs.getObject(1);
+                    assertTrue(rs.wasNull(), "cost_micros should read back as NULL");
+                }
+                return null;
+            } finally {
+                // The shared Postgres outlives this class; a lingering row
+                // would leak into every other ledger query.
+                conn.createStatement().executeUpdate(
+                        "DELETE FROM usage_events WHERE request_id = '" + requestId + "'");
+            }
+        });
+    }
+
+    /** One ledger row with a NULL cost, on a sentinel team nobody queries. */
+    private static void insertUsageRow(Connection conn, String requestId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO usage_events(key_id, team_id, logical_model, provider_model, "
+                        + "provider, input_tokens, output_tokens, cache_creation_input_tokens, "
+                        + "cache_read_input_tokens, cost_micros, price_book_version, latency_ms, "
+                        + "status, route_reason, ts, request_id) "
+                        + "VALUES (999999, 999999, 'glm-4.6', 'glm-4.6', 'glm', 1, 2, 3, 4, "
+                        + "NULL, 'migration-test', 10, 200, 'test', '2020-01-01 00:00:00+00', ?)")) {
+            ps.setString(1, requestId);
+            ps.executeUpdate();
+        }
+    }
+
+    private static String nullability(Connection conn, String column) throws SQLException {
+        try (ResultSet rs = conn.getMetaData().getColumns(null, "public", "usage_events", column)) {
+            assertTrue(rs.next(), column + " column should exist");
+            return rs.getString("IS_NULLABLE");
+        }
     }
 
     private static List<String> appliedVersions(Database db) {

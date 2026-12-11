@@ -18,7 +18,7 @@ CREATE TABLE keys(
 );
 CREATE INDEX keys_team_idx ON keys(team_id);
 
--- Filled by the phase-6 metering consumer; ttft_ms is NULL when no byte
+-- Filled by the live phase-5 metering consumer; ttft_ms is NULL when no byte
 -- ever arrived (the gateway's -1 sentinel maps to NULL on insert).
 CREATE TABLE usage_events(
   id                            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

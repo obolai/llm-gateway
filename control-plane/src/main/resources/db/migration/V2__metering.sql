@@ -1,0 +1,2 @@
+ALTER TABLE usage_events ADD COLUMN request_id TEXT NOT NULL UNIQUE;
+ALTER TABLE usage_events ALTER COLUMN cost_micros DROP NOT NULL;

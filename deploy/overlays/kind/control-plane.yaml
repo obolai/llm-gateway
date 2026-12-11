@@ -24,6 +24,10 @@ spec:
               value: "postgres"
             - name: LLM_PG_PASSWORD
               valueFrom: { secretKeyRef: { name: llm-secrets, key: db-password } }
+            - name: REDIS_HOST
+              value: "redis"
+            - name: REDIS_PORT
+              value: "6379"
             - name: LOG_LEVEL
               value: "INFO"
           readinessProbe:

@@ -8,15 +8,17 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * Read side of the usage ledger: raw usage_events rows as column-name → value
- * maps (JSON-ready, ttft_ms null when no byte ever arrived). Written only by
- * the phase-6 metering consumer; until then every query is a real
- * SELECT over an empty table, never a fabricated answer.
+ * maps (JSON-ready, ttft_ms null when no byte ever arrived) plus the totals
+ * aggregate over the same team/date window. Rows arrive only through the
+ * metering consumer; until it runs, every query reads an empty table and
+ * answers zero, never a fabricated number.
  */
 public final class UsageRepository {
 
@@ -27,7 +29,7 @@ public final class UsageRepository {
     private static final String COLUMNS = "e.id, e.key_id, e.team_id, e.session_id, e.logical_model, "
             + "e.provider_model, e.provider, e.input_tokens, e.output_tokens, e.cache_creation_input_tokens, "
             + "e.cache_read_input_tokens, e.cost_micros, e.price_book_version, e.ttft_ms, e.latency_ms, "
-            + "e.status, e.route_reason, e.ts";
+            + "e.status, e.route_reason, e.ts, e.request_id";
 
     private final Database db;
 
@@ -43,29 +45,12 @@ public final class UsageRepository {
      * @throws IllegalArgumentException when day is present but not an ISO date
      */
     public List<Map<String, Object>> recent(String team, String day) {
-        LocalDate date = parseDay(day);
+        Window window = new Window(team, parseDay(day));
         return db.withConnection(conn -> {
-            List<String> clauses = new ArrayList<>();
-            if (team != null && !team.isBlank()) {
-                clauses.add("t.name = ?");
-            }
-            if (date != null) {
-                clauses.add("e.ts >= ?");
-                clauses.add("e.ts < ?");
-            }
-            String sql = "SELECT " + COLUMNS + " FROM usage_events e"
-                    + (team != null && !team.isBlank() ? " JOIN teams t ON t.id = e.team_id" : "")
-                    + (clauses.isEmpty() ? "" : " WHERE " + String.join(" AND ", clauses))
+            String sql = "SELECT " + COLUMNS + " FROM usage_events e" + window.join() + window.where()
                     + " ORDER BY e.ts DESC LIMIT " + LIMIT;
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                int index = 1;
-                if (team != null && !team.isBlank()) {
-                    ps.setString(index++, team.trim());
-                }
-                if (date != null) {
-                    ps.setTimestamp(index++, Timestamp.from(date.atStartOfDay(ZoneOffset.UTC).toInstant()));
-                    ps.setTimestamp(index++, Timestamp.from(date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()));
-                }
+                window.bind(ps);
                 try (ResultSet rs = ps.executeQuery()) {
                     List<Map<String, Object>> rows = new ArrayList<>();
                     while (rs.next()) {
@@ -75,6 +60,77 @@ public final class UsageRepository {
                 }
             }
         });
+    }
+
+    /**
+     * Aggregate over the same window {@link #recent} lists: one sum over the
+     * priced rows, the unpriced count, the priced count. A NULL cost is
+     * counted, never summed, and the sum coalesces to 0 — an empty or
+     * all-unpriced window still renders a number, never a null that reads
+     * as nothing.
+     *
+     * @throws IllegalArgumentException when day is present but not an ISO date
+     */
+    public Map<String, Object> totals(String team, String day) {
+        Window window = new Window(team, parseDay(day));
+        return db.withConnection(conn -> {
+            String sql = "SELECT COALESCE(sum(e.cost_micros), 0) AS cost_micros_sum, "
+                    + "count(*) FILTER (WHERE e.cost_micros IS NULL) AS unpriced_rows, "
+                    + "count(*) FILTER (WHERE e.cost_micros IS NOT NULL) AS priced_rows "
+                    + "FROM usage_events e" + window.join() + window.where();
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                window.bind(ps);
+                try (ResultSet rs = ps.executeQuery()) {
+                    // An aggregate without GROUP BY yields exactly one row, even
+                    // over an empty table.
+                    rs.next();
+                    Map<String, Object> totals = new LinkedHashMap<>();
+                    totals.put("priced_rows", rs.getLong("priced_rows"));
+                    totals.put("unpriced_rows", rs.getLong("unpriced_rows"));
+                    totals.put("cost_micros_sum", rs.getLong("cost_micros_sum"));
+                    return Collections.unmodifiableMap(totals);
+                }
+            }
+        });
+    }
+
+    /**
+     * Team/date window the row listing and the totals share: composed once and
+     * bound as parameters only, so the two can never filter differently.
+     * Names stay e.-qualified — the team join makes bare ones ambiguous.
+     */
+    private record Window(String team, LocalDate day) {
+
+        boolean byTeam() {
+            return team != null && !team.isBlank();
+        }
+
+        String join() {
+            return byTeam() ? " JOIN teams t ON t.id = e.team_id" : "";
+        }
+
+        String where() {
+            List<String> clauses = new ArrayList<>();
+            if (byTeam()) {
+                clauses.add("t.name = ?");
+            }
+            if (day != null) {
+                clauses.add("e.ts >= ?");
+                clauses.add("e.ts < ?");
+            }
+            return clauses.isEmpty() ? "" : " WHERE " + String.join(" AND ", clauses);
+        }
+
+        void bind(PreparedStatement ps) throws SQLException {
+            int index = 1;
+            if (byTeam()) {
+                ps.setString(index++, team.trim());
+            }
+            if (day != null) {
+                ps.setTimestamp(index++, Timestamp.from(day.atStartOfDay(ZoneOffset.UTC).toInstant()));
+                ps.setTimestamp(index++, Timestamp.from(day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()));
+            }
+        }
     }
 
     private static LocalDate parseDay(String day) {
@@ -102,7 +158,8 @@ public final class UsageRepository {
         row.put("output_tokens", rs.getLong("output_tokens"));
         row.put("cache_creation_input_tokens", rs.getLong("cache_creation_input_tokens"));
         row.put("cache_read_input_tokens", rs.getLong("cache_read_input_tokens"));
-        row.put("cost_micros", rs.getLong("cost_micros"));
+        // NULL is the request nothing could price; getLong would render it 0 — free.
+        row.put("cost_micros", rs.getObject("cost_micros"));
         row.put("price_book_version", rs.getString("price_book_version"));
         // BIGINT NULL stays null — the gateway's -1 sentinel maps to NULL on insert.
         row.put("ttft_ms", rs.getObject("ttft_ms"));
@@ -110,6 +167,8 @@ public final class UsageRepository {
         row.put("status", rs.getInt("status"));
         row.put("route_reason", rs.getString("route_reason"));
         row.put("ts", rs.getTimestamp("ts").toInstant());
+        // The one id a reader can join back to the gateway's request log.
+        row.put("request_id", rs.getString("request_id"));
         return row;
     }
 }

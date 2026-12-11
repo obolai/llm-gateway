@@ -27,10 +27,29 @@ class RegistryCodecTest {
               glm: [streaming, tools]
               deepseek: [streaming, tools]
             prices:
-              glm-4.6: {currency: CNY, input: 4, output: 16, cache_write: 4, cache_read: 0.4}
+              glm-4.6: {currency: USD, input: 4, output: 16, cache_write: 4, cache_read: 0.4}
               deepseek-chat: {currency: USD, input: 0.27, output: 1.1, cache_write: 0.27, cache_read: 0.027}
-              sonnet-class: {currency: CNY, input: 4, output: 16, cache_write: 4, cache_read: 0.4}
+              sonnet-class: {currency: USD, input: 4, output: 16, cache_write: 4, cache_read: 0.4}
             """;
+
+    @Test
+    void rejectsNonUsdPriceRow() {
+        // The ledger sums cost as one unit; a non-USD magnitude booked as USD
+        // is quiet corruption, so the row is refused at load, by name.
+        String cny = VALID.replace("glm-4.6: {currency: USD", "glm-4.6: {currency: CNY");
+        IllegalArgumentException cnyRejected = assertThrows(IllegalArgumentException.class,
+                () -> RegistryCodec.parse(cny));
+        assertTrue(cnyRejected.getMessage().contains("must be USD"), cnyRejected.getMessage());
+        assertTrue(cnyRejected.getMessage().contains("CNY"), cnyRejected.getMessage());
+        assertTrue(cnyRejected.getMessage().contains("glm-4.6"), cnyRejected.getMessage());
+
+        // Exactly "USD": a case variant is a different unit string, not a match.
+        String lowercase = VALID.replace("deepseek-chat: {currency: USD", "deepseek-chat: {currency: usd");
+        IllegalArgumentException lowerRejected = assertThrows(IllegalArgumentException.class,
+                () -> RegistryCodec.parse(lowercase));
+        assertTrue(lowerRejected.getMessage().contains("must be USD"), lowerRejected.getMessage());
+        assertTrue(lowerRejected.getMessage().contains("deepseek-chat"), lowerRejected.getMessage());
+    }
 
     @Test
     void parsesValidRegistryWithAliasesAndCurrencies() {
@@ -59,9 +78,9 @@ class RegistryCodecTest {
     void rejectsDuplicatePriceKey() {
         // Hand-edited file: the same price key twice must not silently win.
         String duplicate = VALID.replace(
-                "  sonnet-class: {currency: CNY, input: 4, output: 16, cache_write: 4, cache_read: 0.4}",
-                "  sonnet-class: {currency: CNY, input: 4, output: 16, cache_write: 4, cache_read: 0.4}\n"
-                        + "  sonnet-class: {currency: CNY, input: 1, output: 1, cache_write: 1, cache_read: 1}");
+                "  sonnet-class: {currency: USD, input: 4, output: 16, cache_write: 4, cache_read: 0.4}",
+                "  sonnet-class: {currency: USD, input: 4, output: 16, cache_write: 4, cache_read: 0.4}\n"
+                        + "  sonnet-class: {currency: USD, input: 1, output: 1, cache_write: 1, cache_read: 1}");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> RegistryCodec.parse(duplicate));
         assertTrue(e.getMessage().contains("not valid YAML"));
@@ -140,13 +159,13 @@ class RegistryCodecTest {
         String orphan = VALID.replace(
                 "  deepseek-chat: {currency: USD, input: 0.27, output: 1.1, cache_write: 0.27, cache_read: 0.027}",
                 "  deepseek-chat: {currency: USD, input: 0.27, output: 1.1, cache_write: 0.27, cache_read: 0.027}\n"
-                        + "  retired-model: {currency: CNY, input: 1, output: 1, cache_write: 1, cache_read: 1}");
+                        + "  retired-model: {currency: USD, input: 1, output: 1, cache_write: 1, cache_read: 1}");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> RegistryCodec.parse(orphan));
         assertTrue(e.getMessage().contains("price entry matches no model: retired-model"));
 
-        String nonCanonical = VALID.replace("  sonnet-class: {currency: CNY",
-                "  Sonnet-Class: {currency: CNY");
+        String nonCanonical = VALID.replace("  sonnet-class: {currency: USD",
+                "  Sonnet-Class: {currency: USD");
         IllegalArgumentException e2 = assertThrows(IllegalArgumentException.class,
                 () -> RegistryCodec.parse(nonCanonical));
         assertTrue(e2.getMessage().contains("price key is not canonical lowercase: Sonnet-Class"));

@@ -210,24 +210,29 @@ public final class LlmCli {
         appendParam(query, "team", a.flags().get("team"));
         appendParam(query, "day", a.flags().get("day"));
         String qs = query.length() == 0 ? "" : "?" + query;
-        JsonNode events = send(http, base, token, "GET", "/usage" + qs, null).path("events");
-        if (events.isEmpty()) {
-            out("no usage events yet (metering pipeline lands in phase 6)");
+        JsonNode rows = send(http, base, token, "GET", "/usage" + qs, null).path("rows");
+        if (rows.isEmpty()) {
+            out("no usage events yet");
             return 0;
         }
-        out(events.size() + " events (newest first):");
-        for (JsonNode e : events) {
+        out(rows.size() + " events (newest first):");
+        for (JsonNode e : rows) {
             out("event " + e.path("id").asLong()
                     + "  key=" + e.path("key_id").asLong()
                     + "  team=" + e.path("team_id").asLong()
                     + "  model=" + e.path("logical_model").asText()
                     + "  in=" + e.path("input_tokens").asLong()
                     + "  out=" + e.path("output_tokens").asLong()
-                    + "  costMicros=" + e.path("cost_micros").asLong()
+                    + "  " + costField(e.path("cost_micros"))
                     + "  status=" + e.path("status").asInt()
                     + "  ts=" + e.path("ts").asText());
         }
         return 0;
+    }
+
+    /** A NULL cost is unpriced, not free — never rendered as a number it is not. */
+    private static String costField(JsonNode cost) {
+        return cost.isNumber() ? "costMicros=" + cost.asLong() : "cost=unpriced";
     }
 
     /** Parsed command tail: --flag value pairs in any position, then positional words. */

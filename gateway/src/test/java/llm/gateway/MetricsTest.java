@@ -13,6 +13,7 @@ class MetricsTest {
         metrics.request(200);
         metrics.request(413);
         metrics.usageEvent();
+        metrics.usageEventDropped();
         metrics.streamsActive(true);
 
         String rendered = metrics.render();
@@ -21,6 +22,7 @@ class MetricsTest {
         assertTrue(rendered.contains("gateway_requests_total{status=\"200\"} 2"));
         assertTrue(rendered.contains("gateway_requests_total{status=\"413\"} 1"));
         assertTrue(rendered.contains("gateway_usage_events_total 1"));
+        assertTrue(rendered.contains("gateway_usage_events_dropped_total 1"));
         assertTrue(rendered.contains("gateway_streams_active 1"));
     }
 }
