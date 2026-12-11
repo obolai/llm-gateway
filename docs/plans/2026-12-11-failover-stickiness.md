@@ -484,3 +484,20 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   is a one-line registry edit with its own evidence. The 1302-shaped
   negative fixture (trace-id bracket must not parse as a reset time) is
   added to T1's pin list.
+
+- [2026-12-11] **P6-2 redesigned by ruling (Jay); T1 reverted.** The owner
+  challenged the marker design through the T1 seat and ruled for a
+  status-only escalating 429 backoff (30 s → 1 m → 5 m → 30 m → 6 h cap on
+  consecutive 429s; streak survives non-429 failures; any success resets;
+  probe at expiry). Spec amended to 0.2; T1's marker machinery (registry
+  section, codec rules, ModelRegistry 5th component, QuotaMarkers,
+  ResetTime, BodyPrefixes, 9-site sweep) reverted whole in a47f572 — the
+  red-green history makes the revert a single clean commit. The controller
+  endorsed: the marker table's only edge was parking on the first quota
+  429 rather than after ~4–5 flaps absorbed by the failover pair, and that
+  edge cost 14 mostly-unobserved codes that rot, a substring false-positive
+  path, and a registry contract change. Manual resume ruled as the
+  operator's existing lever: a gateway rollout restart clears in-process
+  backoff on both replicas; a dedicated admin reset endpoint stays walled
+  as deferred. T2 re-dispatched under the new shape (P6-1, P6-6, P6-4
+  unchanged; P6-4's fourth state renames to `backoff`).
