@@ -581,3 +581,19 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   absent enforcement) rather than the plan's limited key
   (zero-beyond-enforcement); the named claim holds, the stronger variant
   remains unpinned.
+
+- [2026-12-11] **T5 complete; all five tasks landed.** README's breaker
+  paragraph now states the three-probe recovery, the escalating backoff,
+  and the admin endpoints in plain words; the Observability event list
+  gains the phase-6 names. The smoke's transition-counter leg was reshaped
+  on a corrected premise (one failure does not open a breaker — the
+  threshold is five): pin one non-terminating replica, port-forward to it,
+  fire five sequential glm requests (each must still answer 200 via
+  failover), scrape THAT replica's /metrics through the tunnel, require a
+  labeled sample line. Sequential on purpose — the ephemeral key's $1.00
+  daily cap and $0.20 reservations could deny a concurrent burst before it
+  reaches glm. Compound EXIT trap restores the glm URL and the tunnel.
+  Gates: make check-sdd clean, ./gradlew clean build 434 tests 0 failures
+  across modules. Deploy overlay verified carrying the admin token. T5
+  declined running smoke-lite itself: the deploy window is the
+  controller's, and the dead-URL leg would cut the owner's live session.

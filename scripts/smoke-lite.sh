@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end smoke through the kind NodePort with a REAL virtual key:
 # create ephemeral key via admin api -> per-provider non-stream + stream ->
-# forced glm->deepseek failover -> rpm/budget enforcement legs -> revoke.
+# forced glm->deepseek failover (breaker opens, transition counter exposed) ->
+# rpm/budget enforcement legs -> revoke.
 set -euo pipefail
 
 BASE="${LLM_PROXY_URL:-http://127.0.0.1:30080}"
@@ -268,6 +269,79 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
     | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("failover metered:", e["provider"], e["providerModel"], e["routeReason"])'
   gateway_logs | grep '"event":"attempt_failed"' | grep '"provider":"glm"' | tail -1 \
     | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("glm attempt failed:", e.get("upstreamStatus") or e.get("error"))'
+
+  # The breaker opens on the fifth consecutive failure, so the one failover
+  # request above cannot move it; and breaker state is per replica while the
+  # NodePort scatters requests across replicas. Pin one replica through its
+  # own port-forward and drive five glm-model requests through the tunnel —
+  # each still fails over to DeepSeek and answers 200 — so the fifth failure
+  # opens that replica's glm breaker. The same tunnel's /metrics must then
+  # carry the transition counter as a real sample line: which labels a
+  # transition carries is the unit tests' pin; this leg pins exposure.
+  # Sequential on purpose: the key's daily cap is one dollar and each request
+  # reserves twenty cents until its post-response correction lands.
+  echo "== breaker transitions counted (one replica, via port-forward)"
+  BURST_POD=$(kubectl -n llm get pods -l app=gateway -o json | python3 -c '
+import json, sys
+ready = [p for p in json.load(sys.stdin)["items"]
+         if p["metadata"].get("deletionTimestamp") is None
+         and any(c.get("type") == "Ready" and c.get("status") == "True"
+                 for c in p["status"].get("conditions", []))]
+print(ready[0]["metadata"]["name"] if ready else "")')
+  if [ -z "$BURST_POD" ]; then
+    echo "no ready gateway pod to pin for the breaker leg"
+    exit 1
+  fi
+  TUNNEL="http://127.0.0.1:18080"
+  kubectl -n llm port-forward "pod/$BURST_POD" 18080:8080 > /dev/null 2>&1 &
+  TUNNEL_PID=$!
+  stop_tunnel() {
+    kill "$TUNNEL_PID" 2> /dev/null || true
+    wait "$TUNNEL_PID" 2> /dev/null || true
+  }
+  # An interrupted leg must not leave the port-forward holding the port.
+  trap 'stop_tunnel; restore_glm_url' EXIT
+  TUNNEL_UP=no
+  for _ in $(seq 1 40); do
+    if curl -fsS "$TUNNEL/healthz" > /dev/null 2>&1; then TUNNEL_UP=yes; break; fi
+    sleep 0.25
+  done
+  if [ "$TUNNEL_UP" != yes ]; then
+    stop_tunnel
+    echo "port-forward to $BURST_POD never answered healthz within 10s"
+    exit 1
+  fi
+  for i in $(seq 1 5); do
+    if ! CODE=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$TUNNEL/v1/messages" \
+        -H "authorization: Bearer $KEY" \
+        -H "content-type: application/json" \
+        -H "anthropic-version: 2023-06-01" \
+        -d "{\"model\":\"$GLM_MODEL\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: OK\"}]}"); then
+      CODE=curl-error
+    fi
+    if [ "$CODE" != 200 ]; then
+      stop_tunnel
+      echo "forced glm failure $i through $BURST_POD: expected 200 served by the failover pair, got $CODE"
+      exit 1
+    fi
+  done
+  if ! METRICS_TEXT=$(curl -fsS "$TUNNEL/metrics"); then
+    stop_tunnel
+    echo "could not read /metrics from $BURST_POD through the tunnel"
+    exit 1
+  fi
+  # Capture-then-grep: the whole scrape is held before the counter is asked
+  # for, so nothing downstream of a match can turn a landed line into a
+  # pipeline failure. Sample lines only — the TYPE banner alone would not
+  # prove a transition was ever counted.
+  TRANSITIONS=$(printf '%s\n' "$METRICS_TEXT" | grep -c '^gateway_breaker_transitions_total[{]') || true
+  stop_tunnel
+  trap restore_glm_url EXIT
+  if [ "$TRANSITIONS" -lt 1 ]; then
+    echo "expected gateway_breaker_transitions_total sample lines in $BURST_POD metrics after five forced glm failures"
+    exit 1
+  fi
+  echo "gateway_breaker_transitions_total exposed on $BURST_POD ($TRANSITIONS sample line(s))"
 
   restore_glm_url
   trap - EXIT

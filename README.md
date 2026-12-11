@@ -58,8 +58,14 @@ budget, and a requests-per-minute limit. Every admin mutation writes an audit ro
 for to a provider, that provider's wire model id, a failover pair, and prices.
 Claude-family aliases keep Claude-protocol clients working unmodified. When the
 home provider fails, the request retries on its failover pair with the model
-re-spliced; a circuit breaker opens after five consecutive failures and probes to
-close after about thirty seconds.
+re-spliced; a circuit breaker opens after five consecutive failures. Recovery is
+deliberate: one probe request is admitted per thirty-second window, and three
+consecutive successful probes within ten minutes close the circuit again. A 429
+parks the provider in an escalating backoff instead — 30 s → 2 m → 10 m → a
+steady 30 m — because limits heal on their own schedule, not in thirty seconds.
+`GET /admin/breakers` reports every provider's live breaker state on one replica
+(breaker state is per replica); `POST /admin/breakers/{provider}/reset` clears
+one provider's breaker so the next request probes immediately.
 
 **Rate limits and budgets.** A sliding sixty-second window per key, a daily cap per
 key, and a monthly cap per team, all enforced atomically in Redis before anything
@@ -262,8 +268,8 @@ configured pod crashes instead of serving rejects.
 
 - **stderr** — one JSON object per line: lifecycle (`starting`, `registry_loaded`,
   `listening`), one `request` line per request whatever happened, and explanatory
-  lines (`attempt_failed`, `circuit_open`, `usage_unparseable`) carrying the same
-  `requestId`.
+  lines (`attempt_failed`, `backoff`, `circuit_close`, `circuit_open`,
+  `probe_result`, `usage_unparseable`) carrying the same `requestId`.
 - Usage lives in the ledger, not the logs: a request id joins its `request` line to
   its ledger row via `GET /usage`.
 - Secrets never reach a log line: keys, headers and payload bytes are excluded by
