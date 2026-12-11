@@ -104,6 +104,36 @@ class AdminConfigTest {
     }
 
     @Test
+    void redisDefaultsToPointAtTheFleetRedis() {
+        Map<String, String> env = allVariables();
+        env.remove("REDIS_HOST");
+        env.remove("REDIS_PORT");
+        AdminConfig config = AdminConfig.load(env, logger(), failures());
+        assertEquals("redis", config.redisHost());
+        assertEquals(6379, config.redisPort());
+    }
+
+    @Test
+    void redisOverridesCarryOntoTheConfig() {
+        Map<String, String> env = allVariables();
+        env.put("REDIS_HOST", "redis-2");
+        env.put("REDIS_PORT", "6400");
+        AdminConfig config = AdminConfig.load(env, logger(), failures());
+        assertEquals("redis-2", config.redisHost());
+        assertEquals(6400, config.redisPort());
+    }
+
+    @Test
+    void aRedisPortNoSocketCanBindFailsFast() {
+        Map<String, String> env = allVariables();
+        env.put("REDIS_PORT", "70000");
+        assertThrows(IllegalStateException.class,
+                () -> AdminConfig.load(env, logger(), failures()));
+        assertEquals("REDIS_PORT '70000' is not a port number",
+                failureLine().path("detail").asText());
+    }
+
+    @Test
     void eachRequiredVariableBlankFailsFast() {
         for (String name : List.of("LLM_ADMIN_TOKEN", "LLM_PG_URL", "LLM_PG_USER", "LLM_PG_PASSWORD")) {
             lines.clear();
