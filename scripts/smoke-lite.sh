@@ -196,12 +196,13 @@ if [ -z "$REQUEST_LINE" ]; then
 fi
 RID=$(printf '%s' "$REQUEST_LINE" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["requestId"])')
 # The usage event lives in the usage:events stream now, not in gateway logs.
-# XRANGE prints every surviving entry raw (one field per line); the grep
-# matches this request's event JSON on the id the request line carries, and
-# reads the whole stream (no -q) so a still-writing redis-cli cannot die on
-# a closed pipe and fail a join that matched.
-if ! kubectl -n llm exec deployment/redis -- redis-cli --raw XRANGE usage:events - + \
-    | grep -F "\"requestId\":\"$RID\"" > /dev/null; then
+# XRANGE prints every surviving entry raw (one field per line). The stream is
+# captured whole before any grep runs — under pipefail a redis-cli or kubectl
+# that exits nonzero after printing would otherwise fail a join that matched —
+# and the grep then matches this request's event JSON on the id the request
+# line carries.
+USAGE_EVENTS=$(kubectl -n llm exec deployment/redis -- redis-cli --raw XRANGE usage:events - +) || true
+if ! printf '%s\n' "$USAGE_EVENTS" | grep -F "\"requestId\":\"$RID\"" > /dev/null; then
   echo "request $RID has a request line but no usage event carrying its id"
   exit 1
 fi
@@ -254,8 +255,11 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   echo "failover response: $SERVED"
   # The failover usage event is asserted from the stream, not the pod logs:
   # this run's key id names it, and it must carry parsed tokens — the old
-  # '"inputTokens"' meaning, kept.
-  if ! FAILOVER_EVENT=$(kubectl -n llm exec deployment/redis -- redis-cli --raw XRANGE usage:events - + \
+  # '"inputTokens"' meaning, kept. The stream is captured whole before any
+  # grep runs, so a redis-cli or kubectl exiting nonzero after printing
+  # cannot fail a match that landed; only a genuine miss fails the leg.
+  FAILOVER_EVENTS=$(kubectl -n llm exec deployment/redis -- redis-cli --raw XRANGE usage:events - +) || true
+  if ! FAILOVER_EVENT=$(printf '%s\n' "$FAILOVER_EVENTS" \
       | grep '"routeReason":"failover"' | grep '"inputTokens"' | grep "\"keyId\":\"$KEY_ID\"" | tail -1); then
     echo "no failover usage event carrying inputTokens for key id $KEY_ID in usage:events"
     exit 1

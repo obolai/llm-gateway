@@ -1,13 +1,15 @@
 package llm.gateway.testsupport;
 
-import llm.gateway.redis.RedisClient;
+import llm.gateway.redis.BoundedRedisClient;
 import llm.gateway.redis.RedisUnavailableException;
 
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * A Redis client for pinning what the gateway sends: every script call is
@@ -16,9 +18,10 @@ import java.util.Set;
  * "unreachable" prefix throws instead, so a test can take Redis down for one
  * dimension (say, the rate limiter) while the budgets stay reachable. A call
  * that throws consumes no reply, keeping the scripted sequence aligned with
- * the calls that succeed.
+ * the calls that succeed. The bounded borrow is scripted separately: a pool
+ * marked exhausted fails it before any script is sent.
  */
-public final class FakeRedisClient implements RedisClient {
+public final class FakeRedisClient implements BoundedRedisClient {
 
     /** One script invocation exactly as the gateway issued it. */
     public record Call(String script, List<String> keys, List<String> args) {
@@ -28,9 +31,11 @@ public final class FakeRedisClient implements RedisClient {
     private final Queue<List<Long>> arrayReplies;
     private final Set<String> unreachableKeyPrefixes;
     private final List<Call> calls = new ArrayList<>();
+    private final List<Duration> tryTimeouts = new CopyOnWriteArrayList<>();
     private volatile int unreachableFromCall = 1;
     private volatile int stallFromCall = Integer.MAX_VALUE;
     private volatile long stallMs;
+    private volatile boolean poolExhausted;
 
     public FakeRedisClient(List<Long> replies, Set<String> unreachableKeyPrefixes) {
         this(replies, List.of(), unreachableKeyPrefixes);
@@ -48,6 +53,16 @@ public final class FakeRedisClient implements RedisClient {
         return List.copyOf(calls);
     }
 
+    /** The acquire timeout of every bounded borrow, in order, unmodifiable. */
+    public List<Duration> tryTimeouts() {
+        return List.copyOf(tryTimeouts);
+    }
+
+    /** Makes every bounded borrow fail as an exhausted pool: the wait ends without a connection to lend. */
+    public void exhaustPool() {
+        this.poolExhausted = true;
+    }
+
     /** Starts the outage at the nth call (1-based): a check can pass and the correction behind it fail. */
     public void unreachableFrom(int nthCall) {
         this.unreachableFromCall = nthCall;
@@ -61,6 +76,16 @@ public final class FakeRedisClient implements RedisClient {
     public void stallFrom(int nthCall, long millis) {
         this.stallFromCall = nthCall;
         this.stallMs = millis;
+    }
+
+    @Override
+    public long tryEvalLong(String script, List<String> keys, List<String> args, Duration acquireTimeout) {
+        tryTimeouts.add(acquireTimeout);
+        if (poolExhausted) {
+            throw new RedisUnavailableException(
+                    "no pooled redis connection free within " + acquireTimeout.toMillis() + " ms", null);
+        }
+        return evalLong(script, keys, args);
     }
 
     @Override

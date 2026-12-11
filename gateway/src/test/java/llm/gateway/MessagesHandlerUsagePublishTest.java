@@ -26,6 +26,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -78,7 +79,8 @@ class MessagesHandlerUsagePublishTest {
         glm = FakeProvider.startJson(200, USAGE);
         redis = redisClient;
         metrics = new Metrics();
-        UsagePublisher publisher = new UsagePublisher(redis, UsageJson::serialize, metrics, logs.log());
+        UsagePublisher publisher = new UsagePublisher(redis, Duration.ofMillis(100),
+                UsageJson::serialize, metrics, logs.log());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, registry,
                 Fixtures.providers(new ProviderConfig("glm", glm.baseUri().resolve("/v1/messages"), "k1")),
                 new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
