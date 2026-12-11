@@ -15,9 +15,12 @@ import java.io.IOException;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -218,6 +221,65 @@ class UsageConsumerTest {
     }
 
     @Test
+    void aNulBearingSessionIdIsDroppedAckedAndTheEntryBehindItLands() throws Exception {
+        try (StreamRedisReader reader = TestRedis.reader()) {
+            UsageConsumer consumer = new UsageConsumer(TestPg.database(), reader, logs.log());
+            consumer.ensureGroup();
+            // The gateway nulls its own NUL-bearing ids, so this entry is
+            // crafted raw — the pin guards against any producer that skips that.
+            String poison = requestId();
+            String poisonEntry = xadd(reader, UsageJson.serialize(
+                    eventWith(poison, "a\u0000b", Instant.parse("2026-12-11T08:09:10.125Z"), 5L)));
+            String behind = requestId();
+            xadd(reader, UsageJson.serialize(event(behind, 6L, 16)));
+
+            assertTrue(consumer.stepOnce(), "the refused entry is handled, not skipped");
+            JsonNode dropped = logs.await("usage_event_dropped");
+            assertEquals(poisonEntry, dropped.path("id").asText());
+            assertEquals("22021", dropped.path("sqlstate").asText());
+            // The line carries the id and the SQLSTATE and nothing else: an
+            // attached exception would quote the failing row's bytes.
+            Set<String> fields = new HashSet<>();
+            Iterator<String> names = dropped.fieldNames();
+            while (names.hasNext()) {
+                fields.add(names.next());
+            }
+            assertEquals(Set.of("time", "level", "service", "event", "id", "sqlstate"), fields,
+                    () -> "the drop line carries id and SQLSTATE only: " + dropped);
+
+            assertNull(ledgerRow(poison), "a row the database refuses deterministically writes nothing");
+            assertTrue(consumer.stepOnce(), "the entry behind the refused one is acked past, still processed");
+            assertEquals(6L, ledgerRow(behind).get("cost_micros"));
+            assertFalse(consumer.stepOnce());
+        }
+    }
+
+    @Test
+    void anOutOfRangeTimestampIsDroppedLikeAnyDeterministicRefusal() throws Exception {
+        try (StreamRedisReader reader = TestRedis.reader()) {
+            UsageConsumer consumer = new UsageConsumer(TestPg.database(), reader, logs.log());
+            consumer.ensureGroup();
+            // Year 294277 overflows timestamptz on insert (SQLSTATE class 22)
+            // while parsing fine — the signed form is what java.time accepts.
+            String far = requestId();
+            xadd(reader, UsageJson.serialize(
+                    eventWith(far, "sess-1", Instant.parse("+294277-01-01T00:00:00Z"), 5L)));
+            String behind = requestId();
+            xadd(reader, UsageJson.serialize(event(behind, 6L, 16)));
+
+            assertTrue(consumer.stepOnce());
+            JsonNode dropped = logs.await("usage_event_dropped");
+            assertEquals("22008", dropped.path("sqlstate").asText(),
+                    () -> "an out-of-range timestamp is a data exception: " + dropped);
+
+            assertNull(ledgerRow(far));
+            assertTrue(consumer.stepOnce(), "the entry behind the refused one is acked past, still processed");
+            assertEquals(6L, ledgerRow(behind).get("cost_micros"));
+            assertFalse(consumer.stepOnce());
+        }
+    }
+
+    @Test
     void anInsertFailureLeavesTheEntryPendingAndRetriesItNextLoop() throws Exception {
         try (StreamRedisReader reader = TestRedis.reader()) {
             String id = requestId();
@@ -280,6 +342,12 @@ class UsageConsumerTest {
         return new UsageEvent("42", "sess-1", "logical-x", "provider-x", "glm",
                 101, 202, 303, 404, ttftMs, 555, 200, "route-why",
                 Instant.parse("2026-12-11T08:09:10.125Z"), 7, costMicros, "book-1", requestId);
+    }
+
+    /** The variant the refused-row pins need: a session id and ts of the test's choosing. */
+    private static UsageEvent eventWith(String requestId, String sessionId, Instant ts, Long costMicros) {
+        return new UsageEvent("42", sessionId, "logical-x", "provider-x", "glm",
+                101, 202, 303, 404, 15, 555, 200, "route-why", ts, 7, costMicros, "book-1", requestId);
     }
 
     /** Appends one event body to the stream and returns its stream id. */

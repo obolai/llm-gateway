@@ -3,8 +3,9 @@
 # (https://docs.z.ai/guides/overview/pricing): reference prices, not invoices —
 # international list runs ≈2x the domestic CNY spend, so budget caps bind at
 # roughly half the domestic-equivalent spend (phase-4 spec 0.4 ruling);
-# invoice-true reporting is the metering phase's read-time concern. Cache is
-# priced write=input (no separate write fee; storage limited-time free).
+# invoice-true reporting is deferred — out of scope for the metering phase
+# per its spec. Cache is priced write=input (no separate write fee; storage
+# limited-time free).
 # Verified 2026-10-29 against https://open.bigmodel.cn/api/anthropic:
 #   - glm-5.3, glm-5.3-flash, glm-5.2, glm-4.6 accepted live (HTTP 200);
 #     glm-5v-turbo resolves but is not on the plan (429).
@@ -32,7 +33,8 @@
 # The .cn platform bills CNY (¥5 / ¥20 / ¥0.30 per million); these rows carry
 # the international USD list ($0.80 / $3.10 / $0.05), which runs 10-16% above
 # the CNY rate at current FX, so caps bind slightly early — the conservative
-# direction. Invoice-true reporting is the metering phase's read-time concern.
+# direction. Invoice-true reporting is likewise deferred, out of scope for the
+# metering phase per its spec.
 version: "2026-12-10.1"
 models:
   - {id: glm-5.3, provider: glm, model_id: glm-5.3, failover: deepseek-v4-pro}

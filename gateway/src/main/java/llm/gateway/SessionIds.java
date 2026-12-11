@@ -9,7 +9,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * with a sessionid_/session_ marker. Extraction must yield the bare id —
  * never a fragment of JSON punctuation — because the value is the grouping
  * key in the usage ledger. A JSON-shaped value therefore never goes through
- * marker extraction, whose substring shear would cut mid-token.
+ * marker extraction, whose substring shear would cut mid-token. An extracted
+ * id containing NUL yields null: the ledger cannot store it, and unknown is
+ * the honest record — not a mutated id.
  */
 public final class SessionIds {
 
@@ -25,7 +27,11 @@ public final class SessionIds {
             return null;
         }
         String trimmed = userId.strip();
-        return trimmed.startsWith("{") ? fromJson(trimmed) : fromFlatMarker(userId);
+        String extracted = trimmed.startsWith("{") ? fromJson(trimmed) : fromFlatMarker(userId);
+        // A NUL in the extracted id is a value the ledger's text column cannot
+        // store; the id is treated as unknown (null), never truncated or
+        // stripped — that would silently change the identity later phases key on.
+        return extracted.indexOf('\u0000') >= 0 ? null : extracted;
     }
 
     private static String fromJson(String userId) {

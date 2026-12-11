@@ -56,4 +56,15 @@ class SessionIdsTest {
     void nullUserIdStaysNull() {
         assertNull(SessionIds.fromUserId(null));
     }
+
+    @Test
+    void aNulBearingUserIdYieldsNoSessionId() {
+        assertNull(SessionIds.fromUserId("a\u0000b"),
+                "a session id the ledger cannot store is unknown, not stored anyway");
+    }
+
+    @Test
+    void aNulBearingJsonSessionIdYieldsNoSessionId() {
+        assertNull(SessionIds.fromUserId("{\"session_id\":\"a\\u0000b\"}"));
+    }
 }

@@ -195,9 +195,13 @@ if [ -z "$REQUEST_LINE" ]; then
   exit 1
 fi
 RID=$(printf '%s' "$REQUEST_LINE" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["requestId"])')
-# A pod that vanished since the listing fails its own log read; its failure
-# must not fail the join, which only needs the usage line that was found.
-if ! { gateway_logs || true; } | grep "$RID" | grep -q '"inputTokens"'; then
+# The usage event lives in the usage:events stream now, not in gateway logs.
+# XRANGE prints every surviving entry raw (one field per line); the grep
+# matches this request's event JSON on the id the request line carries, and
+# reads the whole stream (no -q) so a still-writing redis-cli cannot die on
+# a closed pipe and fail a join that matched.
+if ! kubectl -n llm exec deployment/redis -- redis-cli --raw XRANGE usage:events - + \
+    | grep -F "\"requestId\":\"$RID\"" > /dev/null; then
   echo "request $RID has a request line but no usage event carrying its id"
   exit 1
 fi
@@ -248,9 +252,15 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   esac
   SERVED=$(python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["usage"]; assert u.get("output_tokens",0)>0, u; print("served")' /tmp/llm-smoke-failover.body)
   echo "failover response: $SERVED"
-  kubectl -n llm get pods -l app=gateway -o name \
-    | while read -r POD; do kubectl -n llm logs "${POD#pod/}" --since=2m 2>/dev/null; done \
-    | grep '"routeReason":"failover"' | grep '"inputTokens"' | tail -1 \
+  # The failover usage event is asserted from the stream, not the pod logs:
+  # this run's key id names it, and it must carry parsed tokens — the old
+  # '"inputTokens"' meaning, kept.
+  if ! FAILOVER_EVENT=$(kubectl -n llm exec deployment/redis -- redis-cli --raw XRANGE usage:events - + \
+      | grep '"routeReason":"failover"' | grep '"inputTokens"' | grep "\"keyId\":\"$KEY_ID\"" | tail -1); then
+    echo "no failover usage event carrying inputTokens for key id $KEY_ID in usage:events"
+    exit 1
+  fi
+  printf '%s\n' "$FAILOVER_EVENT" \
     | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("failover metered:", e["provider"], e["providerModel"], e["routeReason"])'
   gateway_logs | grep '"event":"attempt_failed"' | grep '"provider":"glm"' | tail -1 \
     | python3 -c 'import json,sys; e=json.loads(sys.stdin.read()); print("glm attempt failed:", e.get("upstreamStatus") or e.get("error"))'
@@ -430,17 +440,26 @@ python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["usage"]; assert u.g
 
 RID=""
 for _ in $(seq 1 10); do
+  # The unseen id taken is the NEWEST by the line's time, not the first
+  # found: a pod whose log read failed during the snapshot contributes
+  # nothing to the seen set, and an older request's already-landed ledger
+  # row must not satisfy this leg — only the request it just fired may.
   RID=$(gateway_logs | grep '"event":"request"' | grep "\"keyId\":\"$KEY_ID\"" | grep '"status":200' \
     | python3 -c 'import json,sys
 seen = set(sys.argv[1].split())
+newest = None
 for line in sys.stdin:
     try:
-        rid = json.loads(line)["requestId"]
+        doc = json.loads(line)
+        rid = doc["requestId"]
     except (ValueError, KeyError):
         continue
-    if rid not in seen:
-        print(rid)
-        break' "$SEEN_IDS" || true)
+    if rid in seen:
+        continue
+    when = doc.get("time", "")
+    if newest is None or when >= newest[0]:
+        newest = (when, rid)
+print(newest[1] if newest else "")' "$SEEN_IDS" || true)
   if [ -n "$RID" ]; then
     break
   fi

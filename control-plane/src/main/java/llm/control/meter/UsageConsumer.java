@@ -8,6 +8,7 @@ import llm.log.LogLevel;
 
 import java.io.IOException;
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.List;
@@ -20,8 +21,10 @@ import java.util.List;
  * request id. An entry that cannot become a row — trimmed from the stream
  * while pending, or a body the codec refuses — is acked with one warn line
  * and never revisited: the producer is the gateway, and the request log
- * sharing the id is the recovery path. Nothing kills the loop; a Redis or
- * database that is down means retries, not a dead consumer.
+ * sharing the id is the recovery path — and a row the database refuses
+ * deterministically (SQLSTATE class 22 or 23) is the same kind of dead end,
+ * dropped with one warn line naming the SQLSTATE. Nothing kills the loop; a
+ * Redis or database that is down means retries, not a dead consumer.
  */
 public final class UsageConsumer {
 
@@ -178,13 +181,49 @@ public final class UsageConsumer {
         try {
             insert(event, keyId);
         } catch (RuntimeException e) {
-            // The database refused the write; the entry stays pending and is
-            // re-read on the next loop, where the insert conflicts away.
+            String sqlState = sqlStateOf(e);
+            if (deterministicRefusal(sqlState)) {
+                // A data exception (22) or integrity violation (23) fails
+                // every retry identically, so the entry is poison at the
+                // pending-list head. Dropped with the SQLSTATE alone: the
+                // exception and its SQL message can quote the failing row,
+                // and event bytes never reach a log line.
+                log.warn("usage_event_dropped", "id", id, "sqlstate", sqlState);
+                ack(id);
+                return;
+            }
+            // Everything else — connection, transaction, resources, operator
+            // intervention, or no SQLSTATE at all — may pass on a retry; the
+            // entry stays pending and is re-read on the next loop, where the
+            // insert conflicts away.
             log.log(LogLevel.WARN, "usage_event_deferred", e, "id", id);
             sleep(WRITE_BACKOFF_MS);
             return;
         }
         ack(id);
+    }
+
+    /**
+     * The first SQLSTATE in the cause chain, or null when no SQLException
+     * carries one — the classification keys on the code, never the message.
+     */
+    private static String sqlStateOf(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sql && sql.getSQLState() != null) {
+                return sql.getSQLState();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether the database raises this failure identically on every retry:
+     * class 22 (data exception) and class 23 (integrity violation) say the
+     * row itself is unstorable; all other classes say the moment is bad, not
+     * the row, and earn a retry.
+     */
+    private static boolean deterministicRefusal(String sqlState) {
+        return sqlState != null && (sqlState.startsWith("22") || sqlState.startsWith("23"));
     }
 
     /**

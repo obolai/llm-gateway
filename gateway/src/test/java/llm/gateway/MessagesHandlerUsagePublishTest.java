@@ -88,11 +88,14 @@ class MessagesHandlerUsagePublishTest {
     }
 
     private HttpResponse<byte[]> post() throws Exception {
+        return post("{\"model\":\"glm-5.3\",\"messages\":[]}");
+    }
+
+    private HttpResponse<byte[]> post(String bodyJson) throws Exception {
         return http.send(HttpRequest.newBuilder(URI.create(gateway.baseUrl() + "/v1/messages"))
                         .header("authorization", "Bearer " + KEY)
                         .header("content-type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofByteArray(
-                                "{\"model\":\"glm-5.3\",\"messages\":[]}".getBytes(StandardCharsets.UTF_8)))
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(bodyJson.getBytes(StandardCharsets.UTF_8)))
                         .build(),
                 HttpResponse.BodyHandlers.ofByteArray());
     }
@@ -162,6 +165,22 @@ class MessagesHandlerUsagePublishTest {
         assertTrue(published.path("costMicros").isNull(),
                 "tokens stand on their own; no estimate or zero stands in for a price");
         assertEquals(33L, published.path("inputTokens").asLong(), published.toString());
+    }
+
+    @Test
+    void aNulBearingSessionIdPublishesAsUnknownNotSheared() throws Exception {
+        boot(budgetKey(), new FakeRedisClient(List.of(1L),
+                List.of(List.of(0L, 200_000L, 200_000L)), Set.of()), Fixtures.registry());
+
+        // The JSON escape \u0000 reaches the parser as a real NUL in the
+        // extracted session id — a value the ledger column cannot store.
+        HttpResponse<byte[]> served = post("{\"model\":\"glm-5.3\",\"messages\":[],"
+                + "\"metadata\":{\"user_id\":\"a\\u0000b\"}}");
+
+        assertEquals(200, served.statusCode(), "an unstorable session id is not the client's problem");
+        JsonNode published = mapper.readTree(awaitPublish().args().getFirst());
+        assertTrue(published.path("sessionId").isNull(),
+                () -> "a session id the ledger cannot store is published as unknown: " + published);
     }
 
     @Test

@@ -3,7 +3,7 @@ package llm.contract;
 import java.time.Instant;
 
 /**
- * One metered provider call. The ledger row (phase 6) mirrors these fields.
+ * One metered provider call. The ledger row mirrors these fields.
  * {@code requestId} is the gateway's own id for the request, the same one on
  * its log line — the two streams are joined on it. {@code teamId} attributes
  * the call to the key's team, and {@code priceBookVersion} names the price

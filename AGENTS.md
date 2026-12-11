@@ -59,8 +59,9 @@ artifacts are grandfathered.
 ## Logging
 15. Service logs go through `logging/` (`llm.log`): one JSON object per line
     on stderr. No raw `System.out` / `System.err` / `printStackTrace` in
-    service code outside the two sanctioned stdout writers — the usage-event
-    sink in gateway `Main` and the `llm` CLI's output. `NoRawPrintTest` fails
+    service code outside the one sanctioned stdout writer — the `llm` CLI's
+    output; the gateway's usage events leave through the Redis stream
+    publish (`usage:events`), not stdout. `NoRawPrintTest` fails
     `./gradlew check` on anything else.
 16. Log metadata only (spec `2026-12-06-logging` L7): ids, measurements,
     config names. Never keys, headers, request or response bytes, or client
