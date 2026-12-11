@@ -413,3 +413,74 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   tighten them); README work folds into T5 and no quota-backoff smoke leg
   (an in-cluster 429 fake judged out of proportion to what unit pins
   already prove).
+- [2026-12-11] **T0 wire probes executed (T0 seat).** Shapes-only transcript;
+  provider keys read from `llm-secrets` into shell vars, never echoed, never
+  in any artifact.
+
+  **A — GLM 1302 rate family (live; 24-concurrent `max_tokens:1` burst,
+  `glm-5.3-flash`, direct at `https://open.bigmodel.cn/api/anthropic/v1/messages`):
+  10x200, 14x429; all 14 bodies byte-identical modulo trace id.** Verbatim
+  (frozen fixture for T1/T3; one of fourteen):
+  `{"type":"error","error":{"type":"rate_limit_error","code":"1302","message":"[1302][您的账户已达到速率限制，请您控制请求频率][20261211212027e3a81afbbf814c99]"},"request_id":"20261211212027e3a81afbbf814c99"}`
+  Envelope: Anthropic-style `{"type":"error","error":{type,code,message},"request_id"}`.
+  The code renders twice — dedicated string field `"code":"1302"` and bracketed
+  `[1302]` in the message — so bare numeric markers match either rendering
+  (ruling B below). No reset timestamp: the message's trailing bracket is a
+  compact trace id (`20261211hhmmss…`), not a time; none of `ResetTime`'s
+  accepted renderings parse it, and T1 should keep a 1302-shaped negative
+  fixture for `ResetTime`. Heals immediately — 3 sequential requests seconds
+  after the burst: 3x200. Seconds-scale: 1302 stays off the marker list, as
+  planned.
+
+  **MiniMax live 429 (owner-reported): real but rate-shaped, and M4-only.**
+  Sequential x3 per model (`MiniMax-M4`, `MiniMax-M3.1-Flash`, `max_tokens:1`,
+  thinking not disabled): 6x200. M4 burst 96-concurrent: 69x200, 27x429, all
+  27 byte-identical modulo request_id. Verbatim (one of twenty-seven):
+  `{"type":"error","error":{"type":"rate_limit_error","message":"已达到 Token Plan 速率限制：请升级 Token Plan 套餐或切换为按量付费 API 使用。 (2062)"},"request_id":"076b2b36f0ba96c353c49b15e2b80281"}`
+  Differences vs GLM: no `code` field — the numeric code rides the message
+  tail as ` (2062)`; no reset info. M3.1-Flash burst 96: 96x200, no 429 at
+  all. Heals immediately — 3 sequential post-burst M4 requests: 3x200. MiniMax
+  docs (platform.minimax.io/docs/api-reference/errorcode) define 2062 as "M
+  Plan rate limit reached"; community reports tie the same code to a rolling
+  multi-hour plan window — one code, at least two conditions, only the
+  seconds-scale one live-verified. Success bodies additionally carry a native
+  `"base_resp":{"status_code":0,"status_msg":""}` inside the Anthropic shape;
+  the error body does not use `base_resp`.
+
+  **C1 — P6-6 gate (deployed gateway): GREEN.** Ephemeral team + key (models
+  `["deepseek-v4-pro"]`) minted via the admin API; POST `:30080/v1/messages`
+  with `thinking` enabled (`budget_tokens:32`, `max_tokens:64`) → HTTP 200,
+  response id `e5e2cc3b-97c0-44b0-a171-ff6cff166836`, usage: input 88, output
+  12 (`output_tokens_details.thinking_tokens`: 10), a `thinking` content block
+  present, `stop_reason":"end_turn"`. DeepSeek accepts a thinking-enabled
+  Anthropic body end-to-end — the T4 MiniMax pairs gate is open. Ephemeral key
+  revoked (DELETE → 200).
+
+  **B2 — 1113 fixture rendering (documented shape, no live trigger).** Inside
+  the envelope A live-observed, the documented body renders as
+  `{"type":"error","error":{"type":"rate_limit_error","code":"1113","message":"Insufficient balance or no resource package. Please recharge."},"request_id":"…"}`.
+  `error.code` is the string field A verified (`"code":"1113"`), so bare marker
+  `1113` matches. `error.type` is the one field not doc-verified for the quota
+  family (A's 1302 carries `rate_limit_error`; both are 429s, and markers do
+  not key on it). No reset timestamp in the documented shape — the 6 h default
+  + clamp path applies.
+
+  **T0 rulings.** (a) No `minimax` marker row: the only live MiniMax 429 (2062)
+  heals in seconds — ordinary breaker accounting — and a bare `2062` marker
+  would misroute that variant into the no-reset-info 6 h default; a distinct
+  quota shape was not elicitable (docs + community suggest the same code also
+  covers multi-hour plan exhaustion — if the controller overrides, the only
+  live-evidenced value is `2062`, substring-matching `(2062)`). (b) The GLM
+  envelope confirms bare-code markers: the deployed body carries the code both
+  as `"code":"<n>"` and bracketed in the message; the `glm` row's bare strings
+  stand. (c) C1 green — T4's MiniMax failover pairs may land.
+
+- [2026-12-11] T0 verdict accepted; **T1 dispatched.** The controller
+  endorses all three probe rulings, including (a): no minimax marker row —
+  the 2062 ambiguity (one code, seconds-scale and multi-hour variants) is
+  exactly the case the plan's absent-row disposition exists for; a marker
+  that cannot distinguish them would turn a healing rate limit into a 6 h
+  parking. If a distinct MiniMax quota shape is ever elicited live, the row
+  is a one-line registry edit with its own evidence. The 1302-shaped
+  negative fixture (trace-id bracket must not parse as a reset time) is
+  added to T1's pin list.
