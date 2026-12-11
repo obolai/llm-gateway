@@ -23,7 +23,7 @@ class ModelRegistryTest {
     private static ModelRegistry fixture() {
         Map<String, ModelEntry> models = Map.of(
                 "glm-4.6", new ModelEntry("glm-4.6", "glm", "glm-4.6", "deepseek-chat"));
-        return new ModelRegistry("test", models, Map.of(), Map.of());
+        return new ModelRegistry("test", models, Map.of(), Map.of(), Map.of());
     }
 
     @Test

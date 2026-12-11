@@ -47,6 +47,7 @@ public final class RegistryCodec {
         Map<String, ModelEntry> models = parseModels(root, problems);
         Map<String, List<String>> capabilities = parseCapabilities(root);
         validateReferences(models, capabilities, problems);
+        Map<String, List<String>> quotaMarkers = parseQuotaMarkers(root, capabilities, problems);
         Map<String, PriceEntry> prices = parsePrices(root, problems);
         for (String id : models.keySet()) {
             if (!prices.containsKey(id)) {
@@ -63,7 +64,8 @@ public final class RegistryCodec {
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException("registry invalid: " + String.join("; ", problems));
         }
-        return new ModelRegistry(version, Map.copyOf(models), Map.copyOf(capabilities), Map.copyOf(prices));
+        return new ModelRegistry(version, Map.copyOf(models), Map.copyOf(capabilities),
+                Map.copyOf(prices), Map.copyOf(quotaMarkers));
     }
 
     private static JsonNode readTree(String yaml) {
@@ -121,6 +123,49 @@ public final class RegistryCodec {
         return capabilities;
     }
 
+    /**
+     * Parses the optional quota-marker section. Absent as a whole means no
+     * quota classification — but a row that is present must be worth its
+     * place: blank entries carry no match, and an empty string marker would
+     * match every body, so a row of only blanks is refused rather than
+     * silently deadly.
+     */
+    private static Map<String, List<String>> parseQuotaMarkers(JsonNode root,
+                                                              Map<String, List<String>> capabilities,
+                                                              List<String> problems) {
+        Map<String, List<String>> markers = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonNode> entry : root.path("quota_429_markers").properties()) {
+            String provider = entry.getKey();
+            boolean keyUsable = true;
+            if (!capabilities.containsKey(provider)) {
+                problems.add("quota markers for unknown provider: " + provider);
+                keyUsable = false;
+            }
+            if (!provider.equals(provider.toLowerCase(Locale.ROOT))) {
+                problems.add("quota marker key is not canonical lowercase: " + provider);
+                keyUsable = false;
+            }
+            List<String> row = new ArrayList<>();
+            for (JsonNode marker : entry.getValue()) {
+                String text = marker.asText();
+                if (text.isBlank()) {
+                    continue;
+                }
+                if (!isPrintableAscii(text)) {
+                    problems.add("quota marker for " + provider + " is not printable ASCII: " + text);
+                    continue;
+                }
+                row.add(text);
+            }
+            if (row.isEmpty()) {
+                problems.add("quota marker list is empty: " + provider);
+            } else if (keyUsable) {
+                markers.put(provider, List.copyOf(row));
+            }
+        }
+        return markers;
+    }
+
     private static void validateReferences(Map<String, ModelEntry> models,
                                            Map<String, List<String>> capabilities,
                                            List<String> problems) {
@@ -170,6 +215,10 @@ public final class RegistryCodec {
 
     private static boolean isProviderSafeModelId(String modelId) {
         return modelId.chars().allMatch(c -> c >= 0x20 && c <= 0x7E && c != '"' && c != '\\');
+    }
+
+    private static boolean isPrintableAscii(String text) {
+        return text.chars().allMatch(c -> c >= 0x20 && c <= 0x7E);
     }
 
     private static String text(JsonNode node) {

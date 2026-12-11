@@ -61,6 +61,20 @@ capabilities:
   glm: [streaming, tools]
   deepseek: [streaming, tools]
   minimax: [streaming, tools]
+quota_429_markers:
+  # Plan/balance exhaustion family, HTTP 429 — deterministic conditions that
+  # heal at a billing boundary, not in 30 s. Codes documented at
+  # https://docs.z.ai/api-reference/api-code; deployed shapes probed live
+  # 2026-12-11 against the Anthropic endpoint: the code renders as a
+  # dedicated "code" string field and again bracketed in the message, so
+  # bare numeric codes match either rendering. Deliberately absent: 1302
+  # (per-minute rate — heals in seconds, live-observed) and 1305
+  # (overloaded) — seconds-scale, ordinary breaker accounting. No minimax
+  # row: the only live-observed MiniMax 429 (2062) heals in seconds, and a
+  # bare 2062 marker would park that variant in the no-reset-info 6 h
+  # default; a distinct quota shape gets its own evidence before a row.
+  glm: ["1113", "1308", "1309", "1310", "1311", "1313", "1314", "1315",
+        "1316", "1317", "1318", "1319", "1320", "1321"]
 prices:
   glm-5.4:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
   glm-5.3:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}

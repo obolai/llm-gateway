@@ -189,7 +189,7 @@ class ModelsHandlerTest {
         }
         return new ModelRegistry(version, Map.copyOf(models),
                 Map.of("glm", List.of("streaming"), "deepseek", List.of("streaming")),
-                Map.copyOf(prices));
+                Map.copyOf(prices), Map.of());
     }
 
     private static KeyPolicy policy(List<String> allowlist, long dailyBudgetCents) {

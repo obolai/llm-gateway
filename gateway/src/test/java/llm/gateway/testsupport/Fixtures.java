@@ -33,7 +33,7 @@ public final class Fixtures {
         return new ModelRegistry("test", Map.copyOf(models),
                 Map.of("glm", List.of("streaming", "tools"),
                         "deepseek", List.of("streaming", "tools")),
-                prices());
+                prices(), Map.of());
     }
 
     /**
