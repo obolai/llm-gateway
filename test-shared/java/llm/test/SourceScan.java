@@ -45,6 +45,11 @@ public final class SourceScan {
         return scan(List.of(MAIN_SOURCES, Path.of("src/test/java")), DECISION_ID);
     }
 
+    /** Occurrences of a literal token under shipped sources, keyed "path token" — comments count. */
+    public static Map<String, Integer> tokenInMainSources(String token) throws IOException {
+        return scan(List.of(MAIN_SOURCES), Pattern.compile(Pattern.quote(token)));
+    }
+
     private static Map<String, Integer> scan(List<Path> roots, Pattern pattern) throws IOException {
         Map<String, Integer> hits = new LinkedHashMap<>();
         int scanned = 0;

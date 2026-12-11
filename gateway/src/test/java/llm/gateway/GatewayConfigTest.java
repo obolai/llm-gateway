@@ -437,6 +437,59 @@ class GatewayConfigTest {
     }
 
     @Test
+    void debugBodiesIsOffByDefaultAndSilent() {
+        GatewayConfig config = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString()), logger(), failures());
+
+        assertFalse(config.debugBodies());
+        assertTrue(lines.stream().map(this::parse)
+                        .noneMatch(node -> "debug_bodies_enabled".equals(node.path("event").asText())),
+                lines::toString);
+        assertTrue(exits.isEmpty(), exits::toString);
+    }
+
+    @Test
+    void debugBodiesOnIsAcceptedAndWarnsExactlyOnce() {
+        GatewayConfig config = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString(),
+                "GATEWAY_DEBUG_BODIES", "true"), logger(), failures());
+
+        assertTrue(config.debugBodies());
+        List<JsonNode> warns = lines.stream().map(this::parse)
+                .filter(node -> "debug_bodies_enabled".equals(node.path("event").asText())).toList();
+        assertEquals(1, warns.size(), lines::toString);
+        assertEquals("WARN", warns.get(0).path("level").asText(), lines::toString);
+        assertTrue(exits.isEmpty(), exits::toString);
+    }
+
+    @Test
+    void debugBodiesGarbageFailsFast() {
+        // The switch takes exactly true or false — no case folding, no 1/0.
+        // A near-miss like True must not silently pick a side of the one
+        // exposure this knob exists to make deliberate.
+        for (String value : List.of("True", "1", "yes")) {
+            lines.clear();
+            exits.clear();
+            Map<String, String> env = env(
+                    "LLM_AUTH_MODE", "static",
+                    "GLM_API_KEY", "sk-glm-test",
+                    "REGISTRY_PATH", REGISTRY.toString(),
+                    "GATEWAY_DEBUG_BODIES", value);
+
+            assertThrows(IllegalStateException.class,
+                    () -> GatewayConfig.load(env, logger(), failures()));
+
+            assertEquals(List.of(2), exits, exits::toString);
+            assertEquals("GATEWAY_DEBUG_BODIES '" + value + "' is not true or false",
+                    failureLine().path("detail").asText());
+        }
+    }
+
+    @Test
     void anEstimateOfZeroFailsFastBecauseItVoidsTheGate() {
         // An estimate of zero reserves nothing, so every concurrent request
         // sees current + 0 <= limit and passes: the cap stops gating anything

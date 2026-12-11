@@ -45,7 +45,7 @@ export ANTHROPIC_MODEL=<logical model, e.g. glm-4.6 or alias>
 | D8 | Session affinity lives in the gateway: affinity key = session part of `metadata.user_id`, fallback = virtual key; Redis map `session → home provider`, 60min sliding TTL; failover **moves the home** | Cache entries live inside the provider that served them; random per-request bouncing = caching disabled; TTL expiry aligns with the 1h cache TTL (cold anyway); stickiness is a preference, never a pin | LB stickiness (Claude Code carries no cookies); hard pinning (blocks availability) |
 | D9 | Retry only before the first byte reaches the client: pre-stream connection errors / 429 / 5xx → jittered backoff honoring `Retry-After`, max 2 attempts, then failover. No retry once streaming began | A half-sent SSE stream cannot be replayed | Mid-stream retry (duplicated output, corrupted client state) |
 | D10 | Metering: tee-parsed usage (never buffered) → Redis Streams → consumer-group in control-plane → Postgres ledger; price book version stamped per event; the ledger is record, not enforcement — the gateway stamps the cost and settles its own pre-flight estimate, and rebuild-from-ledger is deferred — when to rebuild is a separate decision the metering spec leaves open | Async keeps metering off the hot path; the stream buys durability + replay; versioned prices give correct historical cost | Write ledger synchronously per request (hot-path latency + coupling); meter from provider dashboards (no identity join) |
-| D11 | Fail-closed on config: missing provider key ⇒ that provider is not routed to (a visible route decision, logged), never a silent fallback. Secrets only via K8s Secret/env; virtual keys stored SHA-256 hashed, shown once; every admin mutation writes an audit row; no payload logging (metadata only); 32MB body cap enforced before buffering | Ports genie repo rules 13 (security) to this service | Fail-open routing (silent behavior change under misconfig) |
+| D11 | Fail-closed on config: missing provider key ⇒ that provider is not routed to (a visible route decision, logged), never a silent fallback. Secrets only via K8s Secret/env; virtual keys stored SHA-256 hashed, shown once; every admin mutation writes an audit row; no payload logging (metadata only) — one sanctioned exception: `GATEWAY_DEBUG_BODIES=true` (default off, strict parse, one startup WARN) logs request and response bodies at DEBUG, capped at 64 KiB per body with a truncation marker naming the full size; headers never logged; 32MB body cap enforced before buffering | Ports genie repo rules 13 (security) to this service | Fail-open routing (silent behavior change under misconfig) |
 | D12 | kind cluster, full sim: 2 gateway replicas, StatefulSet Postgres, Redis, kustomize base/overlay, Makefile workflow (`up/down/deploy/smoke-lite/test/db-forward`), NodePort north edge | Mirrors genie's deployment pattern; 2 replicas force the shared-state correctness questions (affinity, rate limits, budgets) to have real answers | docker compose (single process hides exactly those questions) |
 | D13 | v1 non-goals documented as plug-in points, not omissions: SSO/OIDC key issuance, TLS/WAF front door, Grafana dashboards, invoice reconciliation, multi-region | The PoC learns the request-path and metering substance; the edges are where production infra plugs in, and the spec marks the seams | Building them (scope); pretending they don't exist (unmarked seams) |
 
@@ -230,7 +230,10 @@ Redis (disposable, rebuilt from Postgres):
 - Virtual keys: SHA-256 hashed at rest, `sk-llm-…` prefix, shown once at
   creation, revocable (`revoked_at`).
 - Rate limits + budgets enforced pre-flight (Redis), not advisory.
-- No payload logging — usage metadata only (privacy + volume).
+- No payload logging — usage metadata only (privacy + volume). The one
+  exception is `GATEWAY_DEBUG_BODIES=true` (default off, one startup WARN):
+  request and response bodies at DEBUG, capped at 64 KiB each with a marker
+  naming the full size; headers are never logged.
 - Admin API: separate port, admin token from env, audit-logged.
 
 ## Testing (TDD, ≥80% coverage)
@@ -320,3 +323,16 @@ genie's k8s way, verbatim pattern:
   when to rebuild is a separate decision the metering spec leaves open. The
   D10 Decision cell, the architecture note, and the metering-pipeline
   budget-correction bullet now say so; the pipeline shape itself is unchanged.
+- 2026-12-11 — D11 amended: one sanctioned exception to "no payload
+  logging". `GATEWAY_DEBUG_BODIES=true` (default off, strict true/false
+  parse, one startup WARN naming the exposure while on) logs the request
+  body and the response body of a served /v1/messages request at DEBUG —
+  for a stream, the accumulated SSE frames — each capped at 64 KiB with a
+  marker naming the truncation and the full size, both lines carrying the
+  `requestId`; headers are never logged; every other D11 rule stands.
+  Ruling (Jay, 2026-12-11): "inspect real traffic: cache_control and
+  provider usage frames". The logging spec (`2026-12-06-logging`) carries
+  the matching exception in its own amendments log, version 0.5 — L7's
+  never-logged payload and L2's 1,000-character field cut each gain the one
+  sanctioned carve-out; the D11 Decision cell and the Security section's
+  payload bullet here say so as well.

@@ -73,6 +73,11 @@ public final class LogJson {
 
     /** The value as it may be written: a long string cut, and a map's long strings cut with it. */
     private static Object bounded(Object value) {
+        if (value instanceof Verbatim whole) {
+            // Its caller owns an explicit bound for this text; the guard
+            // against accidental long values does not apply to it.
+            return whole.value();
+        }
         if (value instanceof String text) {
             return cut(text);
         }
