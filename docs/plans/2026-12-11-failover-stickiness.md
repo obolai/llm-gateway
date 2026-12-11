@@ -597,3 +597,18 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   across modules. Deploy overlay verified carrying the admin token. T5
   declined running smoke-lite itself: the deploy window is the
   controller's, and the dead-URL leg would cut the owner's live session.
+
+- [2026-12-11] **Whole-branch review (glm-5.4): no blockers.** 434 tests
+  re-run clean, check-sdd green. Money path and starvation hunted hardest:
+  a parked provider can never starve (preference-never-pin, failover-only
+  or home when pairless), a failover request is priced at the serving hop,
+  enforcement counters untouched. Reset races restated as bounded
+  best-effort (wrong next slot for one cycle; a swallowed probe line) with
+  no torn snapshot and no impossible GET state. Security: constant-time
+  auth, 401 before 404, blank token fail-closed, virtual keys never reach
+  admin routes. Revert pair clean — no marker/classifier residue. Smoke
+  arithmetic sound (sequential burst, worst-case $0.40 vs the $1.00 cap).
+  Two surviving "quota backoff" phrases fixed; P6-7 documents the
+  streak-on-open rendering. The new smoke breaker-leg metric assertion
+  remains an unexercised falsifier until its first cluster run — the
+  deploy is the live test.
