@@ -47,6 +47,9 @@ class ModelRegistryTest {
         String yaml = Files.readString(Path.of("../model-registry/registry.yaml"));
         ModelRegistry registry = RegistryCodec.parse(yaml);
 
+        // The version names the book that priced every row; it is what a
+        // ledger row carries, so the shipped file's version is pinned exactly.
+        assertEquals("2026-12-10.1", registry.version());
         assertTrue(registry.models().size() >= 9, "expected the full fleet, got " + registry.models().size());
         // Every failover target exists (parse already enforces this; the
         // pairing itself is the pin: tiers match across providers).

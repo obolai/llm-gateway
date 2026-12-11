@@ -337,7 +337,8 @@ public final class MessagesHandler implements HttpHandler {
                 facts.model(), served.modelId(), served.provider(),
                 snapshot.inputTokens(), snapshot.outputTokens(),
                 snapshot.cacheCreationTokens(), snapshot.cacheReadTokens(),
-                ttftMs, latencyMs, status, served.routeReason(), Instant.now(), context.requestId());
+                ttftMs, latencyMs, status, served.routeReason(), Instant.now(),
+                admitted.policy().teamId(), null, registry.version(), context.requestId());
         usageSink.accept(event);
         metrics.usageEvent();
     }

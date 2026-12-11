@@ -215,9 +215,9 @@ class AdminServerTest {
                     "INSERT INTO usage_events(key_id, team_id, session_id, logical_model, provider_model, "
                             + "provider, input_tokens, output_tokens, cache_creation_input_tokens, "
                             + "cache_read_input_tokens, cost_micros, price_book_version, ttft_ms, "
-                            + "latency_ms, status, route_reason, ts) "
+                            + "latency_ms, status, route_reason, ts, request_id) "
                             + "VALUES (?, ?, 'sess-1', 'glm-4.6', 'glm-4.6', 'glm', 7, 11, 0, 3, 123, "
-                            + "'v1', NULL, 456, 200, 'test', ?)")) {
+                            + "'v1', NULL, 456, 200, 'test', ?, 'req-admin-usage-test-1')")) {
                 ps.setLong(1, keyId);
                 ps.setLong(2, teamId);
                 ps.setTimestamp(3, Timestamp.from(Instant.parse("2026-10-27T12:00:00Z")));
