@@ -66,9 +66,14 @@ key, and a monthly cap per team, all enforced atomically in Redis before anythin
 is forwarded. Over-limit requests are refused with Anthropic-shaped 429s; spend
 that cannot be checked is refused rather than let through.
 
-**Metering.** One usage event per request on stdout, one JSON request line per
-request on stderr, joined by a gateway-generated request id. Token counts never
-appear in logs.
+**Metering.** Every served request publishes one usage event — tokens, latencies,
+and its cost priced from the registry, or an honest null when unpriceable — onto a
+capped Redis stream; a control-plane consumer drains it into a Postgres ledger
+keyed by request id, and
+`GET /usage` (or `llm usage`) answers with rows and window-filtered totals, summing
+priced rows and counting unpriced ones beside them. Budgets stay
+estimate-then-correct in the gateway: the ledger is record, not enforcement. Token
+counts never appear in log lines.
 
 ## Architecture
 
@@ -90,9 +95,11 @@ appear in logs.
 ```
 
 The gateway reads Postgres through a sixty-second cache and writes nothing to it.
-Redis holds only the hot-path counters, so an unreachable Redis degrades rate
-limiting and budgets — never a request for an unlimited key, which touches no
-Redis at all.
+Redis holds the hot-path counters and the usage stream — the gateway publishes each
+event, the control-plane consumes it — so an unreachable Redis degrades rate
+limiting, refuses budget-checked requests rather than letting unmeasured spend
+through, and can drop usage events (counted, never thrown). A key with no limits
+makes zero enforcement calls and is unaffected.
 
 ## Quickstart
 
@@ -106,8 +113,9 @@ make deploy                       # build, load, roll out, end with a live smoke
 
 `make deploy` ends with `smoke-lite green`: it mints an ephemeral team and key,
 makes real streaming and non-streaming calls, forces a GLM→DeepSeek failover when
-a DeepSeek key exists, exercises rate limiting and budgets, and revokes the key.
-The gateway answers on NodePort 30080, the admin API on 31081.
+a DeepSeek key exists, exercises rate limiting and budgets, watches the usage
+ledger record the traffic (request-id join, priced row, live totals), and revokes
+the key. The gateway answers on NodePort 30080, the admin API on 31081.
 
 **Why 30080.** Three ports are in play, and only the last is the one you type:
 
@@ -176,14 +184,17 @@ A request line records both names plus why it routed:
  "model":"glm-5.3","provider":"glm","providerModel":"glm-5.3","routeReason":"home"}
 ```
 
-`routeReason` is `home` or `failover`. Edit the registry, then `make policy` to
+`routeReason` is `home` or `failover`. `GET /v1/models` lists exactly what the
+requesting key may route to — the same allowlist routing consults, aliases
+included; it is unmetered and unenforced. Edit the registry, then `make policy` to
 re-roll its ConfigMap; the gateway fail-closes at startup if the file does not
 parse.
 
 ## Rate limits and budgets
 
 Three dimensions are checked in order, and one whose limit is `0` is unlimited and
-never consulted — a key with no limits makes zero Redis calls.
+never consulted — a key with no limits makes zero enforcement calls (every served
+request still publishes its one usage event).
 
 | Dimension | Redis key | Limit source | Window |
 |---|---|---|---|
@@ -240,7 +251,8 @@ configured pod crashes instead of serving rejects.
 |---|---|---|
 | `gateway_requests_total` | counter | forwarded requests, by status |
 | `gateway_streams_active` | gauge | streams in flight |
-| `gateway_usage_events_total` | counter | usage events emitted |
+| `gateway_usage_events_total` | counter | usage events emitted (published or dropped) |
+| `gateway_usage_events_dropped_total` | counter | publishes that failed; the metered request still succeeded |
 | `gateway_enforcement_degraded_total` | counter | rate checks that failed open |
 | `gateway_budget_soft_alerts_total` | counter | requests at or above 80% of a cap |
 | `gateway_budget_adjust_failures_total` | counter | corrections that could not be applied |
@@ -249,9 +261,8 @@ configured pod crashes instead of serving rejects.
   `listening`), one `request` line per request whatever happened, and explanatory
   lines (`attempt_failed`, `circuit_open`, `usage_unparseable`) carrying the same
   `requestId`.
-- **stdout** — data only: one usage event per request (tokens, latencies, model,
-  provider, `requestId`). Grep a request id across both streams to see a request's
-  line and its metered usage.
+- Usage lives in the ledger, not the logs: a request id joins its `request` line to
+  its ledger row via `GET /usage`.
 - Secrets never reach a log line: keys, headers and payload bytes are excluded by
   design, and a build-time gate fails the build on any raw print.
 
@@ -274,15 +285,10 @@ log every behavioural change amends.
 
 ## Roadmap
 
-- **Usage ledger** — usage events onto a Redis Stream, consumed by the
-  control-plane into a Postgres ledger keyed by identity, replacing the
-  gateway's estimate-then-correct counters with ledger truth.
 - **Session affinity** — holding a session on the provider that served its
   previous turn. The registry already fixes one home per model, so a healthy
   session stays put; this earns its keep only once a model can be served by more
   than one provider.
-- **Model discovery** — `GET /v1/models`, so clients can list what the gateway
-  offers instead of having ids configured statically.
 - **Broader provider set** — Kimi and others, each behind the same registry,
   price book and budget path.
 
