@@ -17,6 +17,12 @@ what), acceptance criteria. Code appears only where the code *is* the decision.
 here is the delta" delegates mechanics — valid. "Add appropriate error handling" defers
 a decision — a plan failure. The test: is a decision being postponed?
 
+**Wire-level pins are probed, not assumed.** A plan that pins server-side script
+behavior — Lua return shapes, wire edge replies — sends the implementer to the real
+server before coding, and the execution log records the probe. Documentation and
+memory both flatten edge replies (an empty pending list answers an empty array, not
+nil; a trimmed pending entry returns null fields); the server is the only authority.
+
 **The execution log outranks the plan after dispatch.** Plans freeze; every mid-flight
 deviation lands as a logged ruling (what changed, why, cost-if-wrong). The plan's
 front-matter says so.
@@ -48,5 +54,6 @@ this repository actually earned in phases 0–2:
 | Stateful collaborator behind a stateless double → the invariant under test is inexpressible and review passes green | A double for a stateful collaborator (Redis, Postgres) models the state its assertions read, or the test names what it cannot observe. Scripted-reply fakes cannot express a transition like "reserve, then deny, then correct" |
 | Assertion written against a CLI's interactive display format → the check can never pass | Assertions on CLI output run in the mode the pipeline uses (redis-cli captured output is non-TTY: use `--no-raw`, not the `(nil)` an interactive terminal prints) |
 | A pipeline's exit status is its last command's → `cmd \| tail` reports a failure as success | Any gate running a pipeline captures the real status (`set -o pipefail`, or a variable) rather than the last command's |
+| A retry loop's deterministic-failure enumeration stops at the first boundary it crossed (the codec) and misses the second (the database) — a value the store refuses retries identically forever at the queue head | For every defer/retry loop, enumerate deterministic refusals at both boundaries the data crosses — parse and store; both drop, never defer |
 
 

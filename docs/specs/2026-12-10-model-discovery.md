@@ -2,10 +2,10 @@
 
 ```yaml
 id: 2026-12-10-model-discovery
-status: draft
+status: implemented
 version: 0.1
 supersedes: none
-implemented-by: ""
+implemented-by: "#9"
 criticality: T1  # de-escalated from T2 by Jay on 2026-12-10, recorded per the
                  # floor rule: the diff is an additive read-only handler over an
                  # in-memory registry — no money, no schema, no new auth
@@ -66,3 +66,7 @@ returns the honest list (M3). If the filter is real, the answer is more
 - Auth test: 401 shape identical to the messages path.
 - Isolation test: zero Redis calls, zero usage events, 200 under an exhausted cap.
 - Method test: 405 for anything but GET.
+
+## Amendments log
+
+- 2026-12-11 — status advanced draft → implemented (implemented-by #9): shipped via PR #9 under Jay's recorded T1 de-escalation; the status field had not been advanced at the time. Decision content unchanged.

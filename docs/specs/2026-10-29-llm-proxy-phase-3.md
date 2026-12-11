@@ -2,10 +2,10 @@
 
 ```yaml
 id: 2026-10-29-llm-proxy-phase-3
-status: approved
+status: implemented
 version: 0.4
 supersedes: none
-implemented-by: ""
+implemented-by: "#2"
 criticality: T2  # first sanctioned body rewrite on the hot path (D7) + a second
                  # provider secret boundary (D11); money data (price book) ships
                  # with no money path yet, but the routing decisions are contract.

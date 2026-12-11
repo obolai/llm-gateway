@@ -4,8 +4,9 @@ description: Load before writing or reviewing a spec — decisions table, falsif
 ---
 
 **Front-matter** (machine-checked): `id` (the date-name is the immutable birth ID),
-`status` (draft → approved → implemented@SHA → superseded), `version`, `supersedes`,
-`implemented-by`, `criticality` + one-line rationale.
+`status` (draft → approved → implemented → superseded), `version`, `supersedes`,
+`implemented-by` (the PR that shipped the spec — stamped `implemented` at merge),
+`criticality` + one-line rationale.
 
 **Skeleton:** Context (prose, why this exists) → **Decisions table** → Testing
 expectations → Out of scope (the wall) → Amendments log.

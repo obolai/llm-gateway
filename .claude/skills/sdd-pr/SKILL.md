@@ -9,7 +9,8 @@ Claim:       one sentence in plain words
 Risk cores:  file → why it is the blast radius → the falsifying test (2-3 entries;
              everything else is mechanical)
 Already      which review seats ran, at what discipline, with what suite evidence —
-verified:     machines verified behavior; the approver judges and spot-checks
+verified:     machines verified behavior; the approver judges and spot-checks.
+             Executed gates and never-yet-run falsifiers are named separately.
 Route:       a timed reading order for a reviewer who did not attend the design
              (test intents first — they encode the design)
 Decisions:   one line each → spec@version (link)
@@ -18,6 +19,10 @@ Deficits:    declined findings + known-unknowns, volunteered with their disposit
 
 The **claim**, restated in the approver's own words on T2, is the floor of understanding:
 if you cannot say what the change does, you have not reviewed it — you have stamped it.
+
+An **unexercised falsifier is a claim, not a gate**: the PR names any pinned check that
+has never executed (a smoke leg awaiting its first cluster run), so the approval knows
+exactly what the live gate must still prove.
 
 
 
