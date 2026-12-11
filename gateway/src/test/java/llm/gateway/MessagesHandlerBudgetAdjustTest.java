@@ -41,6 +41,7 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -257,6 +258,8 @@ class MessagesHandlerBudgetAdjustTest {
         assertEquals("deepseek-v4-pro", events.get(0).providerModel());
         awaitCalls(2);
         assertEquals(List.of("-199883", DAY_TTL, MONTH_TTL), redis.calls().get(1).args());
+        assertEquals(117L, events.get(0).costMicros(),
+                "the event carries the serving hop's price, not the requested model's");
     }
 
     @Test
@@ -348,6 +351,43 @@ class MessagesHandlerBudgetAdjustTest {
     }
 
     @Test
+    void theEventStampsTheCostTheCorrectionComputed() throws Exception {
+        // The counters moved by actual − estimate with actual = 234 micros
+        // (33 in + 12 out + 10 cache-write + 100 cache-read at glm-5.3's row,
+        // 2/4/2/1 per million). The usage event must stamp that same 234 —
+        // one computation shared by correction and meter, not two that could
+        // disagree — next to the team the key belongs to and the price book
+        // that priced it.
+        boot(budgetKey(), new FakeRedisClient(List.of(1L), List.of(List.of(0L, 200_000L, 200_000L)), Set.of()),
+                FakeProvider.startJson(200, USAGE), null);
+
+        HttpResponse<byte[]> served = post("glm-5.3");
+
+        assertEquals(200, served.statusCode());
+        awaitEvent();
+        UsageEvent event = events.get(0);
+        assertEquals(234L, event.costMicros(), "the cost the correction computed, stamped as-is");
+        assertEquals(1L, event.teamId(), "the key's team, for the ledger's attribution");
+        assertEquals("test", event.priceBookVersion(), "the registry that priced the request");
+    }
+
+    @Test
+    void anUnlimitedKeyStillStampsTheRowSPricedCost() throws Exception {
+        // No budget was reserved, so no correction runs — but the event still
+        // carries what the serving row prices. An unlimited key is not an
+        // unpriced request: its rows must land in the ledger's sums, not in
+        // its unpriced count.
+        boot(unlimitedKey(), new FakeRedisClient(List.of(), Set.of()),
+                FakeProvider.startJson(200, USAGE), null);
+
+        HttpResponse<byte[]> served = post("glm-5.3");
+
+        assertEquals(200, served.statusCode());
+        awaitEvent();
+        assertEquals(234L, events.get(0).costMicros());
+    }
+
+    @Test
     void negativeUsageCannotBecomeABudgetCredit() throws Exception {
         // A provider that reports negative token counts must not hand budget
         // back: the correction may release the reservation and no more, so
@@ -381,6 +421,7 @@ class MessagesHandlerBudgetAdjustTest {
         assertTrue(metrics.render().contains("gateway_budget_adjust_failures_total 1"),
                 () -> "the skipped correction must be visible: " + metrics.render());
         assertEquals(33, events.get(0).inputTokens(), "metering still records what the provider reported");
+        assertNull(events.get(0).costMicros(), "a negative rate is unpriced, not a credit");
     }
 
     @Test
@@ -403,6 +444,7 @@ class MessagesHandlerBudgetAdjustTest {
         assertTrue(metrics.render().contains("gateway_budget_adjust_failures_total 1"),
                 () -> "the skipped correction must be visible: " + metrics.render());
         assertEquals(12, events.get(0).outputTokens(), "metering still records what the provider reported");
+        assertNull(events.get(0).costMicros(), "a non-finite rate is unpriced, not free");
     }
 
     @Test
@@ -424,6 +466,7 @@ class MessagesHandlerBudgetAdjustTest {
         assertTrue(metrics.render().contains("gateway_budget_adjust_failures_total 1"),
                 () -> "the skipped correction must be visible: " + metrics.render());
         assertEquals(33, events.get(0).inputTokens(), "metering still records what the provider reported");
+        assertNull(events.get(0).costMicros(), "an overflowing sum is unpriced, not free");
     }
 
     @Test
@@ -448,6 +491,33 @@ class MessagesHandlerBudgetAdjustTest {
         assertEquals("usage sink down", thrown.getMessage());
         JsonNode line = logs.await("request");
         assertEquals("internal_error", line.path("reason").asText(), line.toString());
+    }
+
+    @Test
+    void aThrowingSerializerStillReachesTheRequestLine() {
+        // An append that cannot reach Redis is the one metering failure the
+        // request survives; an event that cannot even be serialized is not an
+        // append failure. The exception escapes the request path and lands in
+        // the request line, the reservation already corrected behind the
+        // answer — the publisher's swallow is scoped to the append alone.
+        FakeRedisClient scripted = new FakeRedisClient(List.of(1L),
+                List.of(List.of(0L, 200_000L, 200_000L)), Set.of());
+        Metrics publisherMetrics = new Metrics();
+        MessagesHandler handler = stubHandler(budgetKey(), scripted, Fixtures.registry(),
+                new llm.gateway.meter.UsagePublisher(scripted, event -> {
+                    throw new IllegalStateException("serializer down");
+                }, publisherMetrics, logs.log())::publish);
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> handler.handle(StubExchange.post(KEY, "{\"model\":\"glm-5.3\",\"messages\":[]}", null)));
+
+        assertEquals("serializer down", thrown.getMessage());
+        assertEquals(2, redis.calls().size(), "the reservation was corrected before the sink failed");
+        JsonNode line = logs.await("request");
+        assertEquals("internal_error", line.path("reason").asText(), line.toString());
+        assertTrue(publisherMetrics.render().lines()
+                        .noneMatch(l -> l.startsWith("gateway_usage_events_dropped_total")),
+                () -> "a serialization failure is not a dropped event: " + publisherMetrics.render());
     }
 
     @Test

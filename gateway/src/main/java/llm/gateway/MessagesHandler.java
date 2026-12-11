@@ -175,13 +175,18 @@ public final class MessagesHandler implements HttpHandler {
             // The latency is read before the correction: the usage event
             // describes the provider, not the Redis round trip behind it.
             long latencyMs = RequestLine.elapsedMs(forwardStart);
+            // The cost starts as the figure of a request nothing could price
+            // and becomes whatever the correction computed by the time the
+            // meter reads it: computed once, stamped once, and a correction
+            // that cannot finish still leaves the meter that null.
+            Long costMicros = null;
             // The correction goes first and metering rides the finally, so a
             // throwing sink cannot strand the reservation and a throwing
             // correction cannot starve the meter.
             try {
-                adjustBudget(admitted, served, snapshot, requestLog);
+                costMicros = adjustBudget(admitted, served, snapshot, requestLog);
             } finally {
-                meter(admitted, served, snapshot, status, answer.ttftMs(), latencyMs);
+                meter(admitted, served, snapshot, status, answer.ttftMs(), latencyMs, costMicros);
             }
         }
         warnIfUsageUnreadable(requestLog, served, status, answer, snapshot);
@@ -325,10 +330,11 @@ public final class MessagesHandler implements HttpHandler {
      * attempt, even when the response could not be written (client
      * vanished mid-call, provider unreachable, socket died) — the
      * client is gone, but the meter must not be: one request increment
-     * by status, and one usage event.
+     * by status, and one usage event stamped with the cost the
+     * correction computed.
      */
     private void meter(Admitted admitted, RouteAttempt served, UsageSnapshot snapshot,
-                       int status, long ttftMs, long latencyMs) {
+                       int status, long ttftMs, long latencyMs, Long costMicros) {
         metrics.request(status);
         RequestContext context = admitted.context();
         RequestFacts facts = admitted.facts();
@@ -338,54 +344,66 @@ public final class MessagesHandler implements HttpHandler {
                 snapshot.inputTokens(), snapshot.outputTokens(),
                 snapshot.cacheCreationTokens(), snapshot.cacheReadTokens(),
                 ttftMs, latencyMs, status, served.routeReason(), Instant.now(),
-                admitted.policy().teamId(), null, registry.version(), context.requestId());
+                admitted.policy().teamId(), costMicros, registry.version(), context.requestId());
         usageSink.accept(event);
         metrics.usageEvent();
     }
 
     /**
-     * Corrects the budget a served request reserved: the flat estimate the
-     * admission check took out is replaced by what the response actually
-     * cost, priced per token kind under the model that served it — after a
-     * failover, that hop's prices, because its model generated the tokens.
-     * Usage of zero prices to zero, which returns the whole estimate: an
-     * abandoned request must not eat budget. The correction rides the same
-     * post-response path as the usage event, so nothing it does can reach
-     * the answer the client already has.
+     * Corrects the budget a served request reserved and reports what the
+     * response cost: the flat estimate the admission check took out is
+     * replaced by the actual, priced per token kind under the model that
+     * served it — after a failover, that hop's prices, because its model
+     * generated the tokens. Usage of zero prices to zero, which returns the
+     * whole estimate: an abandoned request must not eat budget. The
+     * correction rides the same post-response path as the usage event, so
+     * nothing it does can reach the answer the client already has.
+     *
+     * <p>The return value is what the usage event stamps — computed here,
+     * once, and carried to the meter rather than computed again: the actual
+     * when the serving row priced the request, null when no row could. A key
+     * without a budget is still billed in the ledger for what its requests
+     * cost; only a row that cannot price leaves the cost null.
      */
-    private void adjustBudget(Admitted admitted, RouteAttempt served, UsageSnapshot snapshot,
+    private Long adjustBudget(Admitted admitted, RouteAttempt served, UsageSnapshot snapshot,
                               Log requestLog) {
         KeyPolicy policy = admitted.policy();
-        if (policy.dailyBudgetCents() <= 0 && policy.monthlyBudgetCents() <= 0) {
-            return; // nothing was reserved, so there is nothing to correct
-        }
         PriceEntry price = registry.prices().get(served.modelId().toLowerCase(Locale.ROOT));
+        String skipReason = null;
+        long actualMicros = 0;
         if (price == null) {
             // The codec prices every registry id, not the provider-side
             // model id this lookup keys on; skipping leaves the estimate
             // reserved — the conservative side — and says so.
-            skipCorrection(policy, served, requestLog, "served model has no price entry");
-            return;
-        }
-        if (!billable(price)) {
+            skipReason = "served model has no price entry";
+        } else if (!billable(price)) {
             // A rate that is negative or not finite cannot price anything: it
             // would credit the key beyond its reservation or bill nothing at
             // all, so it is refused exactly as a missing row is.
-            skipCorrection(policy, served, requestLog, "price row is negative or not finite");
-            return;
+            skipReason = "price row is negative or not finite";
+        } else {
+            try {
+                actualMicros = actualMicros(snapshot, price);
+            } catch (ArithmeticException e) {
+                // A cost that does not fit a long is not a cost the counters
+                // can hold: skipping leaves the reservation standing, never
+                // a credit.
+                skipReason = "actual cost does not fit a long";
+            }
         }
-        long actualMicros;
-        try {
-            actualMicros = actualMicros(snapshot, price);
-        } catch (ArithmeticException e) {
-            // A cost that does not fit a long is not a cost the counters can
-            // hold: skipping leaves the reservation standing, never a credit.
-            skipCorrection(policy, served, requestLog, "actual cost does not fit a long");
-            return;
+        if (policy.dailyBudgetCents() <= 0 && policy.monthlyBudgetCents() <= 0) {
+            // Nothing was reserved, so there is nothing to correct — but the
+            // cost the row did price is still what the event stamps.
+            return skipReason == null ? actualMicros : null;
+        }
+        if (skipReason != null) {
+            skipCorrection(policy, served, requestLog, skipReason);
+            return null;
         }
         // A Redis failure inside adjust is logged and counted there, never
         // thrown: the reservation then stays standing, wrong by one estimate.
         enforcement.adjust(policy, admitted.reservedAt(), actualMicros);
+        return actualMicros;
     }
 
     /**

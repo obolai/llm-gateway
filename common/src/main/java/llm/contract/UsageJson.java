@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import llm.contract.UsageEvent;
 
-/** Shared mapper for usage-event JSON lines (stdout now, Redis Streams in phase 6). */
+/** Shared mapper for the usage-event JSON the ledger stream carries. */
 public final class UsageJson {
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
