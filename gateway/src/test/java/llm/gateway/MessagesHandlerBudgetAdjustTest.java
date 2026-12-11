@@ -27,6 +27,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.AbstractMap;
@@ -504,7 +505,7 @@ class MessagesHandlerBudgetAdjustTest {
                 List.of(List.of(0L, 200_000L, 200_000L)), Set.of());
         Metrics publisherMetrics = new Metrics();
         MessagesHandler handler = stubHandler(budgetKey(), scripted, Fixtures.registry(),
-                new llm.gateway.meter.UsagePublisher(scripted, event -> {
+                new llm.gateway.meter.UsagePublisher(scripted, Duration.ofMillis(100), event -> {
                     throw new IllegalStateException("serializer down");
                 }, publisherMetrics, logs.log())::publish);
 

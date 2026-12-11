@@ -41,8 +41,12 @@ public final class Main {
         Enforcement enforcement = new Enforcement(redis, Clock.systemUTC(),
                 new EnforcementConfig(enforcementSettings.budgetEstimateMicros()), metrics, log);
         // Usage events leave the process on the same Redis the counters live
-        // on, bound so a stopped ledger consumer costs depth, not the request.
-        UsagePublisher usagePublisher = new UsagePublisher(redis, UsageJson::serialize, metrics, log);
+        // on, bound so a stopped ledger consumer costs depth, not the request
+        // — and borrowed with a bounded wait, so a black-holed Redis costs
+        // counted drops instead of requests queued on the pool.
+        UsagePublisher usagePublisher = new UsagePublisher(redis,
+                Duration.ofMillis(enforcementSettings.usagePublishAcquireTimeoutMs()),
+                UsageJson::serialize, metrics, log);
         HttpGatewayServer server;
         try {
             server = new HttpGatewayServer(config.port(),

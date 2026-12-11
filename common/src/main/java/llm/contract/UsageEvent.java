@@ -5,10 +5,11 @@ import java.time.Instant;
 /**
  * One metered provider call. The ledger row mirrors these fields.
  * {@code requestId} is the gateway's own id for the request, the same one on
- * its log line — the two streams are joined on it. {@code teamId} attributes
- * the call to the key's team, and {@code priceBookVersion} names the price
- * book that priced it. {@code costMicros} is null when the request could not
- * be priced — the tokens stand on their own, and no number is invented.
+ * its request log line — the line and the ledger row join back together on
+ * it. {@code teamId} attributes the call to the key's team, and
+ * {@code priceBookVersion} names the price book that priced it.
+ * {@code costMicros} is null when the request could not be priced — the
+ * tokens stand on their own, and no number is invented.
  */
 public record UsageEvent(
         String keyId,

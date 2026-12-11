@@ -328,13 +328,14 @@ class GatewayConfigTest {
     void enforcementSettingsDefaultToTheInClusterRedis() {
         // Unset, the settings point where the deployed gateway finds its
         // counters — the in-cluster Redis, a modest pool, a two-second read,
-        // a fifth of a dollar per request — each value overridable.
+        // a tenth-of-a-second publish borrow, a fifth of a dollar per
+        // request — each value overridable.
         GatewayConfig config = GatewayConfig.load(env(
                 "LLM_AUTH_MODE", "static",
                 "GLM_API_KEY", "sk-glm-test",
                 "REGISTRY_PATH", REGISTRY.toString()), logger(), failures());
 
-        assertEquals(new GatewayConfig.EnforcementSettings("redis", 6379, 8, 2000, 200000),
+        assertEquals(new GatewayConfig.EnforcementSettings("redis", 6379, 8, 2000, 100, 200000),
                 config.enforcement());
 
         GatewayConfig overrides = GatewayConfig.load(env(
@@ -345,10 +346,26 @@ class GatewayConfigTest {
                 "REDIS_PORT", "6380",
                 "REDIS_POOL_SIZE", "16",
                 "REDIS_READ_TIMEOUT_MS", "500",
+                "USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS", "250",
                 "BUDGET_ESTIMATE_MICROS", "400000"), logger(), failures());
 
-        assertEquals(new GatewayConfig.EnforcementSettings("redis-elsewhere", 6380, 16, 500, 400000),
+        assertEquals(new GatewayConfig.EnforcementSettings("redis-elsewhere", 6380, 16, 500, 250, 400000),
                 overrides.enforcement());
+    }
+
+    @Test
+    void aZeroPublishAcquireTimeoutIsAValidImmediateAttempt() {
+        // Zero is deliberate, not a mistake: it makes every publish one
+        // immediate pool attempt, so even a saturated pool never holds a
+        // request. Startup accepts it as written.
+        GatewayConfig config = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString(),
+                "USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS", "0"), logger(), failures());
+
+        assertEquals(0, config.enforcement().usagePublishAcquireTimeoutMs());
+        assertTrue(exits.isEmpty(), exits::toString);
     }
 
     @Test
@@ -361,6 +378,10 @@ class GatewayConfigTest {
                 new String[] {"REDIS_POOL_SIZE", "0", "REDIS_POOL_SIZE '0' is not an integer of at least 1"},
                 new String[] {"REDIS_READ_TIMEOUT_MS", "-1",
                         "REDIS_READ_TIMEOUT_MS '-1' is not an integer of at least 1"},
+                new String[] {"USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS", "abc",
+                        "USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS 'abc' is not an integer of at least 0"},
+                new String[] {"USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS", "-1",
+                        "USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS '-1' is not an integer of at least 0"},
                 new String[] {"BUDGET_ESTIMATE_MICROS", "abc",
                         "BUDGET_ESTIMATE_MICROS 'abc' is not an integer of at least 1"})) {
             lines.clear();

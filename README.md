@@ -234,6 +234,7 @@ Gateway (env):
 | `MINIMAX_API_KEY` / `MINIMAX_BASE_URL` | — / `https://api.minimax.cn/anthropic` | optional |
 | `REDIS_HOST` / `REDIS_PORT` | `redis` / `6379` | |
 | `REDIS_POOL_SIZE` / `REDIS_READ_TIMEOUT_MS` | `8` / `2000` | |
+| `USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS` | `100` | how long a usage-event publish waits for a pooled Redis connection before dropping the event; `0` = one immediate attempt |
 | `BUDGET_ESTIMATE_MICROS` | `200000` | per-request reservation; must be at least 1 |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `WARN`, `ERROR`; read once at startup |
 

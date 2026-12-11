@@ -41,12 +41,15 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
     /**
      * Where the admission-time rate and budget counters live, and how much
      * one request reserves against them before the provider is called:
-     * connection values for the enforcement Redis, plus the per-request
-     * spend estimate in micro-dollars. Plain values only — the socket the
-     * client needs is the wiring's to open, not the config's.
+     * connection values for the enforcement Redis — the pool the usage-event
+     * publish also borrows from, whose acquire wait is bounded separately —
+     * plus the per-request spend estimate in micro-dollars. Plain values
+     * only — the socket the client needs is the wiring's to open, not the
+     * config's.
      */
     public record EnforcementSettings(String redisHost, int redisPort, int redisPoolSize,
-                                      long redisReadTimeoutMs, long budgetEstimateMicros) {
+                                      long redisReadTimeoutMs, long usagePublishAcquireTimeoutMs,
+                                      long budgetEstimateMicros) {
     }
 
     private static final String DEFAULT_REGISTRY_PATH = "/etc/llm/registry/registry.yaml";
@@ -126,6 +129,10 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
                 Integer.parseInt(redisPort),
                 intSetting(env, "REDIS_POOL_SIZE", "8", 1, failures),
                 longSetting(env, "REDIS_READ_TIMEOUT_MS", "2000", 1, failures),
+                // Zero is a real choice here, unlike the read timeout: it
+                // makes each publish one immediate pool attempt, because a
+                // publish is droppable in a way an enforcement check is not.
+                longSetting(env, "USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS", "100", 0, failures),
                 // An estimate of zero reserves nothing: every concurrent
                 // request then passes the cap and a burst overspends it ungated.
                 longSetting(env, "BUDGET_ESTIMATE_MICROS", "200000", 1, MAX_BUDGET_ESTIMATE_MICROS, failures));

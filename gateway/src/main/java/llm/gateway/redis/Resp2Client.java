@@ -13,6 +13,8 @@ import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
 
 /**
  * Blocking RESP2 client over a fixed pool of plain sockets. The gateway only
@@ -21,9 +23,12 @@ import java.util.concurrent.Semaphore;
  * produce; any other reply type, broken framing, or I/O failure closes that
  * socket and surfaces as {@link RedisUnavailableException}. A dropped slot is
  * simply reconnected by its next borrower, so the pool refills lazily. Reads
- * are plain blocking calls, which sit well on virtual threads.
+ * are plain blocking calls, which sit well on virtual threads. The one
+ * caller whose work is droppable — the usage-event publish — bounds its
+ * wait for a connection instead, because an exhausted pool must not hold a
+ * request that can be dropped and counted.
  */
-public final class Resp2Client implements RedisClient {
+public final class Resp2Client implements BoundedRedisClient {
 
     /** Status, error, and integer lines are short; longer means broken framing. */
     private static final int MAX_REPLY_LINE_BYTES = 512;
@@ -59,17 +64,23 @@ public final class Resp2Client implements RedisClient {
 
     @Override
     public long evalLong(String script, List<String> keys, List<String> args) {
-        return exchange(argvOf(script, keys, args), Reply.INTEGER).getFirst();
+        return exchange(argvOf(script, keys, args), Reply.INTEGER, this::borrowSlot).getFirst();
+    }
+
+    @Override
+    public long tryEvalLong(String script, List<String> keys, List<String> args, Duration acquireTimeout) {
+        return exchange(argvOf(script, keys, args), Reply.INTEGER, () -> tryBorrowSlot(acquireTimeout))
+                .getFirst();
     }
 
     @Override
     public List<Long> evalLongs(String script, List<String> keys, List<String> args) {
-        return exchange(argvOf(script, keys, args), Reply.INTEGERS);
+        return exchange(argvOf(script, keys, args), Reply.INTEGERS, this::borrowSlot);
     }
 
     @Override
     public void ping() {
-        exchange(List.of("PING"), Reply.PONG);
+        exchange(List.of("PING"), Reply.PONG, this::borrowSlot);
     }
 
     /** The EVAL command line: the verb, the script, the key count, then keys and arguments. */
@@ -83,9 +94,9 @@ public final class Resp2Client implements RedisClient {
         return argv;
     }
 
-    /** One borrow-send-read cycle on one pooled slot. */
-    private List<Long> exchange(List<String> argv, Reply expected) {
-        int slot = borrowSlot();
+    /** One borrow-send-read cycle on one pooled slot, borrowing as the given strategy dictates. */
+    private List<Long> exchange(List<String> argv, Reply expected, IntSupplier borrowSlot) {
+        int slot = borrowSlot.getAsInt();
         try {
             Socket socket = pool[slot];
             if (socket == null || socket.isClosed()) {
@@ -119,6 +130,25 @@ public final class Resp2Client implements RedisClient {
         }
         // Invariant: one idle slot index exists per available permit, so this
         // poll always finds a slot.
+        return idleSlots.poll();
+    }
+
+    /** As {@link #borrowSlot}, except the wait is bounded: an exhausted pool fails instead of queueing. */
+    private int tryBorrowSlot(Duration acquireTimeout) {
+        if (acquireTimeout == null || acquireTimeout.isNegative()) {
+            throw new IllegalArgumentException("acquireTimeout must not be negative, was " + acquireTimeout);
+        }
+        boolean acquired;
+        try {
+            acquired = slots.tryAcquire(acquireTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RedisUnavailableException("interrupted while waiting for a pooled connection", e);
+        }
+        if (!acquired) {
+            throw new RedisUnavailableException(
+                    "no pooled redis connection free within " + acquireTimeout.toMillis() + " ms", null);
+        }
         return idleSlots.poll();
     }
 

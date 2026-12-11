@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,7 +27,9 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -237,6 +240,96 @@ class Resp2ClientTest {
     }
 
     @Test
+    void aBoundedEvalDropsWithinTheWaitWhenEveryConnectionIsHeld() throws Exception {
+        // A publish must not queue behind a black-holed Redis: with the pool's
+        // one connection held by a caller stuck on its reply, a bounded EVAL
+        // fails within its acquire wait — long before the read timeout — and
+        // the failed attempt leaks nothing, so the freed connection still
+        // serves the next bounded caller.
+        CountDownLatch releaseHolder = new CountDownLatch(1);
+        server = FakeRedis.start((connection, in, out, recorder) -> {
+            readCommand(in, recorder);
+            releaseHolder.await();
+            out.write(bytes(":1\r\n"));
+            out.flush();
+            while (readCommand(in, recorder) != null) {
+                out.write(bytes(":2\r\n"));
+                out.flush();
+            }
+        });
+        Resp2Client client = new Resp2Client("127.0.0.1", server.port(), 1, Duration.ofSeconds(5));
+
+        try (ExecutorService callers = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Long> holder = callers.submit(() -> client.evalLong(SCRIPT, List.of(), List.of()));
+            awaitCommand(1);
+            long start = System.nanoTime();
+
+            RedisUnavailableException e = assertTimeoutPreemptively(Duration.ofSeconds(4), () ->
+                    assertThrows(RedisUnavailableException.class,
+                            () -> client.tryEvalLong(SCRIPT, List.of(), List.of(), Duration.ofMillis(150))));
+            long waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+            assertTrue(e.getMessage().contains("no pooled redis connection"), "message was: " + e.getMessage());
+            assertTrue(waitedMs < 4_000,
+                    "the drop must cost the acquire wait, not the read timeout: " + waitedMs + " ms");
+            assertFalse(holder.isDone(), "the bounded call gave up without waiting for the held connection");
+
+            releaseHolder.countDown();
+            assertEquals(1L, holder.get());
+            assertEquals(2L, client.tryEvalLong(SCRIPT, List.of(), List.of(), Duration.ofSeconds(2)));
+        }
+    }
+
+    @Test
+    void aZeroAcquireTimeoutIsOneImmediateAttempt() throws Exception {
+        // Zero is a legitimate setting, not a mistake: try the pool once and
+        // drop on a miss, parking for nothing. With the only connection held,
+        // the bounded call must fail as exhaustion right away.
+        server = FakeRedis.start((connection, in, out, recorder) -> {
+            readCommand(in, recorder);
+            Thread.sleep(10_000);
+        });
+        Resp2Client client = new Resp2Client("127.0.0.1", server.port(), 1, Duration.ofSeconds(5));
+
+        try (ExecutorService callers = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Long> holder = callers.submit(() -> client.evalLong(SCRIPT, List.of(), List.of()));
+            awaitCommand(1);
+            long start = System.nanoTime();
+
+            assertTimeoutPreemptively(Duration.ofSeconds(2), () ->
+                    assertThrows(RedisUnavailableException.class,
+                            () -> client.tryEvalLong(SCRIPT, List.of(), List.of(), Duration.ZERO)));
+            long waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+            assertTrue(waitedMs < 1_000, "a zero wait must not park: " + waitedMs + " ms");
+            assertFalse(holder.isDone());
+        }
+    }
+
+    @Test
+    void aBoundedEvalOnAFreePoolSendsExactlyWhatTheBlockingOneSends() throws Exception {
+        // Bounding the borrow changes nothing about the exchange itself: same
+        // EVAL framing on the wire, same integer reply contract.
+        server = FakeRedis.start(FakeRedis.fixedReplies(":42\r\n"));
+
+        long reply = newClient(1).tryEvalLong(SCRIPT, List.of("rl:key-7"), List.of("now", "win", "id"),
+                Duration.ofMillis(100));
+
+        assertEquals(42L, reply);
+        assertEquals(1, server.commands().size());
+        assertArrayEquals(bytes(
+                "*7\r\n"
+                        + "$4\r\nEVAL\r\n"
+                        + "$8\r\nreturn 1\r\n"
+                        + "$1\r\n1\r\n"
+                        + "$8\r\nrl:key-7\r\n"
+                        + "$3\r\nnow\r\n"
+                        + "$3\r\nwin\r\n"
+                        + "$2\r\nid\r\n"),
+                server.commands().get(0));
+    }
+
+    @Test
     void aReleasedSlotServesTheNextBorrower() throws Exception {
         // A healthy socket goes back into its slot: the second call reuses the
         // same connection instead of opening another one.
@@ -272,6 +365,15 @@ class Resp2ClientTest {
 
     private Resp2Client newClient(int poolSize) {
         return new Resp2Client("127.0.0.1", server.port(), poolSize, Duration.ofSeconds(2));
+    }
+
+    /** Waits until the fake server has recorded its nth command, so a caller provably holds its connection. */
+    private void awaitCommand(int count) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (server.commands().size() < count && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertEquals(count, server.commands().size(), () -> "fake redis saw too few commands: " + server.commands());
     }
 
     private static byte[] bytes(String text) {
