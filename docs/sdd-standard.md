@@ -2,12 +2,17 @@
 
 ```yaml
 id: sdd-standard
-version: 0.4
+version: 0.5
 status: approved
 criticality: t2          # gate configuration is permanently top-tier — amending this
                          # document requires the deepest review the process knows
 supersedes: none
 amendments:
+  - 0.5 — retro harvest at the phase-5 merge (PR #12): one §8 row (retry
+    starvation at the second boundary); findings-are-claims appended to the
+    controller self-check; the unexercised-falsifier separation in §6; the
+    probe-before-pin line in §3; phase-5 calibration append; §2 implemented
+    stamping practiced (implemented-by carries the PR), landed specs stamped.
   - 0.4 — retro harvest at the phase-4 merge (PR #5): three §8 rows (stateless double,
     TTY display format, pipe exit status), one check strengthening (rollout settle),
     two §10 calibration notes.
@@ -76,8 +81,9 @@ paraphrase them.
 ## 2. Spec standard
 
 **Front-matter** (machine-checked): `id` (the date-name is the immutable birth ID),
-`status` (draft → approved → implemented@SHA → superseded), `version`, `supersedes`,
-`implemented-by`, `criticality` + one-line rationale.
+`status` (draft → approved → implemented → superseded), `version`, `supersedes`,
+`implemented-by` (the PR that shipped the spec — stamped `implemented` at merge),
+`criticality` + one-line rationale.
 
 **Skeleton:** Context (prose, why this exists) → **Decisions table** → Testing
 expectations → Out of scope (the wall) → Amendments log.
@@ -112,6 +118,12 @@ what), acceptance criteria. Code appears only where the code *is* the decision.
 **Pattern-pointer ≠ placeholder.** "Match the repository's established idiom for X,
 here is the delta" delegates mechanics — valid. "Add appropriate error handling" defers
 a decision — a plan failure. The test: is a decision being postponed?
+
+**Wire-level pins are probed, not assumed.** A plan that pins server-side script
+behavior — Lua return shapes, wire edge replies — sends the implementer to the real
+server before coding, and the execution log records the probe. Documentation and
+memory both flatten edge replies (an empty pending list answers an empty array, not
+nil; a trimmed pending entry returns null fields); the server is the only authority.
 
 **The execution log outranks the plan after dispatch.** Plans freeze; every mid-flight
 deviation lands as a logged ruling (what changed, why, cost-if-wrong). The plan's
@@ -174,7 +186,8 @@ Claim:       one sentence in plain words
 Risk cores:  file → why it is the blast radius → the falsifying test (2-3 entries;
              everything else is mechanical)
 Already      which review seats ran, at what discipline, with what suite evidence —
-verified:     machines verified behavior; the approver judges and spot-checks
+verified:     machines verified behavior; the approver judges and spot-checks.
+             Executed gates and never-yet-run falsifiers are named separately.
 Route:       a timed reading order for a reviewer who did not attend the design
              (test intents first — they encode the design)
 Decisions:   one line each → spec@version (link)
@@ -183,6 +196,10 @@ Deficits:    declined findings + known-unknowns, volunteered with their disposit
 
 The **claim**, restated in the approver's own words on T2, is the floor of understanding:
 if you cannot say what the change does, you have not reviewed it — you have stamped it.
+
+An **unexercised falsifier is a claim, not a gate**: the PR names any pinned check that
+has never executed (a smoke leg awaiting its first cluster run), so the approval knows
+exactly what the live gate must still prove.
 
 ## 7. Hard rules
 
@@ -239,6 +256,7 @@ this repository actually earned in phases 0–2:
 | Stateful collaborator behind a stateless double → the invariant under test is inexpressible and review passes green | A double for a stateful collaborator (Redis, Postgres) models the state its assertions read, or the test names what it cannot observe. Scripted-reply fakes cannot express a transition like "reserve, then deny, then correct" |
 | Assertion written against a CLI's interactive display format → the check can never pass | Assertions on CLI output run in the mode the pipeline uses (redis-cli captured output is non-TTY: use `--no-raw`, not the `(nil)` an interactive terminal prints) |
 | A pipeline's exit status is its last command's → `cmd \| tail` reports a failure as success | Any gate running a pipeline captures the real status (`set -o pipefail`, or a variable) rather than the last command's |
+| A retry loop's deterministic-failure enumeration stops at the first boundary it crossed (the codec) and misses the second (the database) — a value the store refuses retries identically forever at the queue head | For every defer/retry loop, enumerate deterministic refusals at both boundaries the data crosses — parse and store; both drop, never defer |
 
 ## 9. The scanner
 
@@ -271,12 +289,17 @@ this file. Never hand-edit a projection — edit here, re-render.
   should have caught it; the mapping feeds the registry.
 - **Weight the whole-branch seat on money paths.** Phase 4's per-task seats caught a
   test race and a logging breach but rationalized the three money blockers as
-  trade-offs; the cross-cutting seat found all five. The finding's tier matters less
-  than whether the seat is the cross-cutting one.
+  trade-offs; the cross-cutting seat found all five. Phase 5, same direction: the
+  per-task seats blessed both blockers (a smoke leg grepping a sink a decision had
+  removed; a NUL session id starving the ledger behind it) and the cross-cutting seat
+  found both. The finding's tier matters less than whether the seat is the
+  cross-cutting one.
 - **The controller self-checks the registry.** The ripple-enumeration row already
   existed when a signature change broke ten call sites and was found by compile error,
   not grep. The controller runs the §8 checks too; it does not trust that the
-  implementer did.
+  implementer did. And a reviewer's finding is a claim like any other: the controller
+  verifies a blocker against the tree before dispatching a fix, and a refuted finding
+  is recorded as refuted, not silently dropped.
 - **The retro harvest**: at every merge, feed the execution log's findings into this
   standard — a registry row, a scanner rule, a template field, or a hard rule, in that
   order of preference. This document versions itself through its amendments log; the

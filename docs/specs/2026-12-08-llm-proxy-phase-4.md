@@ -2,10 +2,10 @@
 
 ```yaml
 id: 2026-12-08-llm-proxy-phase-4
-status: approved
+status: implemented
 version: 0.6
 supersedes: none
-implemented-by: ""
+implemented-by: "#5"
 criticality: T2  # budgets are a money path, limits are a tenancy boundary, and the
                  # phase adds a new wire client on the hot path
 parent: 2026-10-27-llm-proxy-design@D2,D5,D10,D11,D12
