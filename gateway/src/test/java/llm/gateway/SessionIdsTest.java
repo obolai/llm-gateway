@@ -67,4 +67,33 @@ class SessionIdsTest {
     void aNulBearingJsonSessionIdYieldsNoSessionId() {
         assertNull(SessionIds.fromUserId("{\"session_id\":\"a\\u0000b\"}"));
     }
+
+    @Test
+    void anUnpairedHighSurrogateYieldsNoSessionId() {
+        assertNull(SessionIds.fromUserId("a\ud800b"),
+                "an id the publish wire mangles to '?' is unknown, not silently re-keyed");
+    }
+
+    @Test
+    void anUnpairedLowSurrogateYieldsNoSessionId() {
+        assertNull(SessionIds.fromUserId("\udc00ab"),
+                "a low surrogate with no high before it is unknown, not silently re-keyed");
+    }
+
+    @Test
+    void aTrailingHighSurrogateYieldsNoSessionId() {
+        assertNull(SessionIds.fromUserId("ab\ud800"),
+                "a high surrogate at the string's end pairs with nothing");
+    }
+
+    @Test
+    void anUnpairedSurrogateInJsonSessionIdYieldsNoSessionId() {
+        assertNull(SessionIds.fromUserId("{\"session_id\":\"a\\ud800b\"}"));
+    }
+
+    @Test
+    void aPairedSurrogatePassesThroughUntouched() {
+        assertEquals("a\ud83d\ude00b", SessionIds.fromUserId("a\ud83d\ude00b"),
+                "a paired surrogate is a real supplementary character the ledger stores fine");
+    }
 }

@@ -184,6 +184,28 @@ class MessagesHandlerUsagePublishTest {
     }
 
     @Test
+    void aSurrogateBearingSessionIdPublishesAsUnknownNotMangled() throws Exception {
+        boot(budgetKey(), new FakeRedisClient(List.of(1L),
+                List.of(List.of(0L, 200_000L, 200_000L)), Set.of()), Fixtures.registry());
+
+        // The JSON escape \ud800 reaches the parser as a lone high surrogate —
+        // a char the wire encode's UTF-8 REPLACE would silently turn into '?'.
+        HttpResponse<byte[]> served = post("{\"model\":\"glm-5.3\",\"messages\":[],"
+                + "\"metadata\":{\"user_id\":\"a\\ud800b\"}}");
+
+        assertEquals(200, served.statusCode(), "an unstorable session id is not the client's problem");
+        String published = awaitPublish().args().getFirst();
+        JsonNode event = mapper.readTree(published);
+        assertTrue(event.path("sessionId").isNull(),
+                () -> "a session id the wire would mangle is published as unknown: " + published);
+        // The wire form is what Resp2Client sends: UTF-8 bytes, where an
+        // unpaired surrogate REPLACEs to '?'. The mangled grouping key must
+        // never reach the stream the ledger consumes.
+        String wire = new String(published.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8);
+        assertFalse(wire.contains("a?b"), "the mangled '?' form never reaches the stream: " + wire);
+    }
+
+    @Test
     void aPublishFailureNeverReachesTheServedRequest() throws Exception {
         // The stream key is unreachable while the counters stay reachable:
         // admission and the correction succeed, the append is lost — counted,
