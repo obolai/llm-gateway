@@ -319,6 +319,10 @@ async function refresh() {
     setStatus('updated ' + new Date().toLocaleTimeString());
   } catch (failure) {
     if (failure && failure.kind === 'auth') {
+      // The stored token just failed auth: drop it, so a stale session
+      // shows the login view immediately instead of burning one doomed
+      // fetch per reload.
+      sessionStorage.removeItem(TOKEN_KEY);
       showLogin('invalid or missing token');
       return;
     }

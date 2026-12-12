@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -43,7 +42,6 @@ class PanelAssetTest {
         assertFalse(page.contains("�"), "asset is not valid UTF-8");
         assertTrue(page.lines().count() <= MAX_LINES,
                 () -> page.lines().count() + " lines, budget is " + MAX_LINES);
-        assertNotNull(page);
     }
 
     @Test
