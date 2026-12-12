@@ -3,8 +3,22 @@ name: sdd-pr
 description: Load when opening or reviewing a PR — the route body, risk cores with falsifiers, tier-routed approvals (SDD standard)
 ---
 
+## Terms and citation forms
+
+- **Seat** — a role in the process, filled by an agent or a human:
+  implementer, reviewer, controller, approver. Every other term is defined
+  in the rule that uses it.
+- **Citation forms:** `§5` is a section, `§5.3` a rule; spec decisions as
+  `D7@0.2`, registry rows by pattern name. The artifacts that describe the
+  work cite them.
+
+
+## 6. Pull request standard — the route
+
+The PR body's shape, exactly:
+
 ```markdown
-Tier:        T2 — money + tenancy; deep read owed
+Tier:        <tier> — <why it lands there>
 Claim:       one sentence in plain words
 Risk cores:  file → why it is the blast radius → the falsifying test (2-3 entries;
              everything else is mechanical)
@@ -17,34 +31,40 @@ Decisions:   one line each → spec@version (link)
 Deficits:    declined findings + known-unknowns, volunteered with their dispositions
 ```
 
-The **claim**, restated in the approver's own words on T2, is the floor of understanding:
-if you cannot say what the change does, you have not reviewed it — you have stamped it.
+- **6.1 — The claim is the floor.** On T2 the approver restates it in
+  their own words before approving. If you cannot say what the change does,
+  you have not reviewed it — you have stamped it. *Why:* the restatement is
+  the cheapest test that understanding, not momentum, produced the approval.
+- **6.2 — Name every unexercised falsifier.** A falsifier is the check that
+  fails when a decision is wrong (§2.1); a pinned check that has never
+  run (a smoke leg awaiting its first cluster run) is a claim, not a gate;
+  the PR says so. *Why:* the approval must know exactly what the live gate
+  still owes.
 
-An **unexercised falsifier is a claim, not a gate**: the PR names any pinned check that
-has never executed (a smoke leg awaiting its first cluster run), so the approval knows
-exactly what the live gate must still prove.
 
+## 4. Criticality tiers
 
+Three dimensions classify every diff — **by what it touches, never who
+wrote it**: blast radius, reversibility, contract surface.
 
-Rubric — three dimensions, classified by **what the diff touches, never who wrote it**:
-blast radius, reversibility, contract surface.
-
-| Tier | Means | Agent seats (always on) | Human seat (what the tier routes) |
+| Tier | Means | Agent seats (always on) | Human seat |
 |---|---|---|---|
 | **T0** | No behavior at risk: docs, comments, test polish | One review seat over the whole diff | Sampled, not read |
 | **T1** | Product code, no contract change | Per-task reviews + final whole-branch | Read the risk cores |
 | **T2** | Money, auth/tenancy, schema, public contracts, security surface | Full stack + security seat when applicable + live gates | Deep read; **restated claim** required |
 
-**Solo configuration.** Every human seat is Jay. Review is an evidence-producing
-process — agent seats perform it; approval is the governance event, and here it is
-always Jay accepting accountability over the evidence. The restated-claim floor on T2
-stays exactly as written: if you cannot say what the change does in your own words,
-you have not reviewed it.
-
-**The floor rule (machine-checked):** effective tier = `max(claimed, path-triggered
-floor)`. A diff touching migrations, security boundaries, or money paths is T2 regardless
-of its label — the most common misjudgment is not malice, just an author who did not
-realize which tree they were standing in. Escalation is automatic; **de-escalation
-requires Jay's recorded sign-off.** Amending this standard is permanently T2.
-
+- **4.1 — The floor rule.** Effective tier = `max(claimed, path-triggered
+  floor)`; the floor is the minimum tier the diff's paths force. Migrations,
+  security boundaries, and money paths are T2 whatever the label says.
+  Escalation is automatic; de-escalation requires the approver's recorded
+  sign-off. Amending this standard is permanently T2.
+  *Why:* the common misjudgment is not malice, just an author who did not
+  realize which tree they were standing in.
+- **4.2 — Solo configuration.** One person fills every human seat. Agent
+  seats produce the evidence; that person's approval is the governance
+  event — accepting accountability over that evidence. On T2 the approver
+  restates the PR's claim in their own words before approving (§6.1).
+  *Why:* evidence is not
+  accountability — a review stack can produce the first; only a human can
+  accept the second.
 

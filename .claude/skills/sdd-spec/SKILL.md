@@ -3,50 +3,82 @@ name: sdd-spec
 description: Load before writing or reviewing a spec — decisions table, falsifiers, and the criticality rubric (SDD standard)
 ---
 
-**Front-matter** (machine-checked): `id` (the date-name is the immutable birth ID),
-`status` (draft → approved → implemented → superseded), `version`, `supersedes`,
-`implemented-by` (the PR that shipped the spec — stamped `implemented` at merge),
-`criticality` + one-line rationale.
+## Terms and citation forms
 
-**Skeleton:** Context (prose, why this exists) → **Decisions table** → Testing
-expectations → Out of scope (the wall) → Amendments log.
+- **Seat** — a role in the process, filled by an agent or a human:
+  implementer, reviewer, controller, approver. Every other term is defined
+  in the rule that uses it.
+- **Citation forms:** `§5` is a section, `§5.3` a rule; spec decisions as
+  `D7@0.2`, registry rows by pattern name. The artifacts that describe the
+  work cite them.
 
-**The decisions table is the machine layer:**
+
+## 2. Spec standard
+
+The spec's front-matter (the machine layer), exactly:
+
+```yaml
+id: YYYY-MM-DD-<topic>            # immutable birth ID
+status: draft | approved | implemented | superseded
+version: <semver-ish>
+supersedes: <id or none>
+implemented-by: "<PR #>"          # stamped when status flips to implemented
+criticality: T0 | T1 | T2  # + a one-line rationale
+```
+
+The skeleton, in order: Context (prose, why this exists) → **Decisions
+table** → Testing expectations → Out of scope (the wall) → Amendments log.
+
+The decisions table is the machine layer:
 
 ```markdown
-| ID   | Decision | Rationale | Falsifier |
-|------|----------|-----------|-----------|
+| ID | Decision | Rationale | Falsifier |
+|----|----------|-----------|-----------|
 | D7 | The body is opaque bytes; the one sanctioned rewrite is the `model` field | re-serialization silently kills provider prefix caching | GatewayGoldenBytesTest pins byte-fidelity of the forwarded body |
 ```
 
-Every decision carries its **falsifier** — the test, check, or gate that fails if the
-decision is wrong. A decision without a falsifier is an unowned claim; do not approve it.
+- **2.1 — Every decision carries a falsifier.** A decision without one is
+  an unowned claim; do not approve the spec. A falsifier is a named,
+  runnable check — the test, gate, or probe that fails when the decision is
+  wrong; a spec whose falsifiers are all prose is a wish, not a spec.
+  *Why:* the falsifier is what makes a decision checkable after the authors
+  are gone.
+- **2.2 — Amend in place; supersede by link.** Fixing a shipped decision is
+  an amendment line plus a version bump. Reworking a feature is a new spec
+  with `supersedes:` pointing back. Never silently rewrite a decision
+  another change shipped. *Why:* readers must be able to trust that a cited
+  decision still means what it meant.
+- **2.3 — A falsifier must be able to fail independently of its author.**
+  A check that can only pass because it shares the author's blind spot is a
+  same-source error — spec, code, and test wrong together, the suite green
+  throughout. §10.1–10.2 own the defense: seeded-defect calibration and
+  cross-family review. *Why:* a passing test is not evidence the behavior is
+  covered; a test that can fail independently is.
 
-**Amend vs. supersede.** Fixing a shipped decision = an amendment line + version bump,
-in place. Reworking a feature = a new spec with `supersedes:` pointing back. Never
-silently rewrite a decision another change shipped.
 
+## 4. Criticality tiers
 
+Three dimensions classify every diff — **by what it touches, never who
+wrote it**: blast radius, reversibility, contract surface.
 
-Rubric — three dimensions, classified by **what the diff touches, never who wrote it**:
-blast radius, reversibility, contract surface.
-
-| Tier | Means | Agent seats (always on) | Human seat (what the tier routes) |
+| Tier | Means | Agent seats (always on) | Human seat |
 |---|---|---|---|
 | **T0** | No behavior at risk: docs, comments, test polish | One review seat over the whole diff | Sampled, not read |
 | **T1** | Product code, no contract change | Per-task reviews + final whole-branch | Read the risk cores |
 | **T2** | Money, auth/tenancy, schema, public contracts, security surface | Full stack + security seat when applicable + live gates | Deep read; **restated claim** required |
 
-**Solo configuration.** Every human seat is Jay. Review is an evidence-producing
-process — agent seats perform it; approval is the governance event, and here it is
-always Jay accepting accountability over the evidence. The restated-claim floor on T2
-stays exactly as written: if you cannot say what the change does in your own words,
-you have not reviewed it.
-
-**The floor rule (machine-checked):** effective tier = `max(claimed, path-triggered
-floor)`. A diff touching migrations, security boundaries, or money paths is T2 regardless
-of its label — the most common misjudgment is not malice, just an author who did not
-realize which tree they were standing in. Escalation is automatic; **de-escalation
-requires Jay's recorded sign-off.** Amending this standard is permanently T2.
-
+- **4.1 — The floor rule.** Effective tier = `max(claimed, path-triggered
+  floor)`; the floor is the minimum tier the diff's paths force. Migrations,
+  security boundaries, and money paths are T2 whatever the label says.
+  Escalation is automatic; de-escalation requires the approver's recorded
+  sign-off. Amending this standard is permanently T2.
+  *Why:* the common misjudgment is not malice, just an author who did not
+  realize which tree they were standing in.
+- **4.2 — Solo configuration.** One person fills every human seat. Agent
+  seats produce the evidence; that person's approval is the governance
+  event — accepting accountability over that evidence. On T2 the approver
+  restates the PR's claim in their own words before approving (§6.1).
+  *Why:* evidence is not
+  accountability — a review stack can produce the first; only a human can
+  accept the second.
 

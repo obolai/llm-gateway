@@ -11,7 +11,7 @@ Any coding agent working in this repo is bound by these rules.
 
 ## Spec-driven development
 `docs/sdd-standard.md` is the canonical SDD standard (versioned; amending it is
-permanently T2 and needs Jay's review). It is projected into stage skills —
+permanently T2 and needs the approver's review). It is projected into stage skills —
 load the one matching your current stage instead of reading the whole document:
 
 - `sdd-spec` — writing or reviewing a spec
