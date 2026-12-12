@@ -2,7 +2,7 @@
 
 ```yaml
 id: 2026-12-12-admin-panel
-status: draft
+status: approved
 version: 0.1
 supersedes: none
 implemented-by: ""
