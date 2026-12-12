@@ -612,3 +612,7 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
   streak-on-open rendering. The new smoke breaker-leg metric assertion
   remains an unexercised falsifier until its first cluster run — the
   deploy is the live test.
+
+- [2026-12-12] **T2 approval (Jay)** on the whole-branch seat's restated
+  claim; approve-and-deploy. Deploy dispatched by the controller; the
+  smoke's breaker-counter leg gets its first cluster execution.
