@@ -291,5 +291,32 @@ the most capable tier.
   false-reds on prose. Duties the read-only seat could not run were done by
   the implementer post-fix: `./gradlew check` green (all modules),
   `make check-sdd` clean, `git diff main...admin-panel -- gateway/` empty.
+- **Fold-in round (Jay, 2026-12-12: "do u say w can do some charting on the
+  html … fold in PR #26")** — spec amended to **0.2**: hand-built charts
+  enter scope, libraries stay walled. Shipped in `746c50a` + render passes
+  `73bb7bf`/`e041fab`: ranked one-hue cost bars per model (meter-list rows:
+  name, bar, figure), day columns with value labels, one shared tooltip on
+  hover **and keyboard focus**, chrome tokens snapped to the palette table,
+  stat figures proportional, adaptive precision (2dp ≥ $1, 4dp below — tiny
+  rows never round to $0.00). The dataviz skill governed the round: form
+  chosen by job (ranked bars, one hue — provider identity stays in the
+  table), and the hue validated by script, not eye — brand teal-700
+  **failed** the chroma floor (reads gray); teal-600 `#0d9488` passes every
+  gate on the light surface. Dark mode declined this round: one validated
+  surface; the palette table carries dark steps when wanted. Three
+  render-and-look passes against the live cluster (independent vision
+  review each time) closed: sub-pixel stubs, edge-kissing columns, missing
+  column values, decimal noise, faint divider, tooltip artifact in
+  screenshots. Final verdict: ship.
+- **Incident (deploy tagging)** — render fixes applied to the working tree
+  but **not committed** did not reach the cluster: `make deploy` tags images
+  by `COMMIT := git rev-parse --short HEAD`, so an uncommitted change
+  rebuilds the image under the *same* tag, `kubectl apply` sees no manifest
+  change, no rollout fires, and the old pods keep serving old bytes — while
+  smoke stays green (the old asset passes the same assertions). Caught by
+  diffing the served bytes against the source file. Cost-if-wrong: a stale
+  cluster believed fresh. Standing rule from here: **commit before deploy,
+  and verify the served bytes carry the change** when the change is an
+  asset. Harvest candidate for the next retro.
 - Full `./gradlew check` green; `make check-sdd` clean at this point.
   Deploy + live smoke + screenshot: pending.
