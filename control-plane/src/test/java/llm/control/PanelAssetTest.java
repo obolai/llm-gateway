@@ -1,10 +1,21 @@
 package llm.control;
 
+import llm.log.Log;
+import llm.log.LogLevel;
+import llm.log.StartupFailures;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -46,7 +57,7 @@ class PanelAssetTest {
 
     @Test
     void bansStringBuiltDomSinks() {
-        String page = asset().toLowerCase();
+        String page = asset().toLowerCase(Locale.ROOT);
         assertFalse(page.contains("innerhtml"), "string-built DOM sink in the panel asset");
         assertFalse(page.contains("outerhtml"), "string-built DOM sink in the panel asset");
         assertFalse(page.contains("insertadjacenthtml"), "string-built DOM sink in the panel asset");
@@ -55,8 +66,31 @@ class PanelAssetTest {
 
     @Test
     void noAbsoluteUrls() {
-        String page = asset().toLowerCase();
+        String page = asset().toLowerCase(Locale.ROOT);
         assertFalse(page.contains("http://"), "absolute URL in the panel asset");
         assertFalse(page.contains("https://"), "absolute URL in the panel asset");
+    }
+
+    @Test
+    void missingAssetFailsStartupWithOneErrorLineAndExitTwo() {
+        List<String> lines = new ArrayList<>();
+        List<Integer> exits = new ArrayList<>();
+        StartupFailures failures = new StartupFailures(
+                Log.to("admin", LogLevel.ERROR, lines::add,
+                        Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)),
+                exits::add);
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> PanelAsset.loadOrFail("/panel/definitely-missing.html", failures));
+
+        // A control-plane that cannot serve its own panel does not start:
+        // the resource is named in the exception, the exit code, and exactly
+        // one ERROR line — nothing else crosses the sink.
+        assertTrue(thrown.getMessage().contains("/panel/definitely-missing.html"),
+                thrown.getMessage());
+        assertEquals(List.of(2), exits);
+        assertEquals(1, lines.size(), () -> lines.toString());
+        assertTrue(lines.get(0).contains("startup_failed"), lines.get(0));
+        assertTrue(lines.get(0).contains("/panel/definitely-missing.html"), lines.get(0));
     }
 }

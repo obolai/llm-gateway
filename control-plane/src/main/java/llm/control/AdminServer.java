@@ -33,11 +33,11 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 
 /**
- * Admin API (AGENTS.md rules 8, 13): every route except /healthz requires a
- * constant-time bearer match; every mutation writes an admin_audit row before
- * the response is sent. A plaintext key crosses the wire exactly once — in the
- * 201 that returns it — and nowhere else: it is stored only as a SHA-256 hash,
- * never logged, never listed.
+ * Admin API (AGENTS.md rules 8, 13): every route except /healthz and the
+ * static panel shell at GET / requires a constant-time bearer match; every
+ * mutation writes an admin_audit row before the response is sent. A plaintext
+ * key crosses the wire exactly once — in the 201 that returns it — and nowhere
+ * else: it is stored only as a SHA-256 hash, never logged, never listed.
  */
 public final class AdminServer implements AutoCloseable {
 

@@ -30,12 +30,7 @@ public final class AdminMain {
         } catch (RuntimeException e) {
             throw failures.fail("schema migrations failed", e);
         }
-        byte[] panelShell;
-        try {
-            panelShell = PanelAsset.load();
-        } catch (IOException e) {
-            throw failures.fail("panel asset missing from classpath: panel/index.html", e);
-        }
+        byte[] panelShell = PanelAsset.loadOrFail(failures);
         AdminServer server;
         try {
             server = new AdminServer(config.port(), config.adminToken(),

@@ -659,7 +659,7 @@ models = doc.get("by_model") or []
 days = doc.get("by_day") or []
 if not any(isinstance(m.get("input_tokens_sum"), int) and m["input_tokens_sum"] > 0 for m in models):
     raise SystemExit(f"breakdown by_model has no group with tokens: {doc}")
-today = datetime.date.today().strftime("%Y-%m-%d")
+today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
 if not any(d.get("day") == today for d in days):
     raise SystemExit(f"breakdown by_day has no entry for today ({today}): {days}")
 print("panel: shell OK (text/html, no-store); breakdown grouped, today present")'

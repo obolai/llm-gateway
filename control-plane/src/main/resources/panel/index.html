@@ -297,6 +297,11 @@ function renderRecent(rows) {
 function showLogin(message) {
   document.getElementById('main').hidden = true;
   document.getElementById('login').hidden = false;
+  // Leaving the login view drops every rendered ledger value with it: the
+  // hidden DOM must not keep showing what the token gated.
+  ['headline', 'by-model', 'by-day', 'rows'].forEach(id => {
+    document.getElementById(id).replaceChildren();
+  });
   const note = document.getElementById('login-message');
   note.hidden = !message;
   note.textContent = message || '';
@@ -340,8 +345,11 @@ async function refresh() {
 
 document.getElementById('login-form').addEventListener('submit', event => {
   event.preventDefault();
-  sessionStorage.setItem(TOKEN_KEY,
-      document.getElementById('token-input').value.trim());
+  const input = document.getElementById('token-input');
+  sessionStorage.setItem(TOKEN_KEY, input.value.trim());
+  // The input must not hold the token after submit — Lock then Open must
+  // never re-authenticate on a stale field.
+  input.value = '';
   showMain();
   refresh();
 });
