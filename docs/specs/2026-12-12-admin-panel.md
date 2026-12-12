@@ -3,7 +3,7 @@
 ```yaml
 id: 2026-12-12-admin-panel
 status: implemented
-version: 0.1
+version: 0.2
 supersedes: none
 implemented-by: "#26"
 criticality: T2  # a new route on the token-gated admin surface, and the first
@@ -67,7 +67,8 @@ row, provider, logical and provider model, `route_reason`, `ttft_ms`,
 - Any mutation UI — keys, teams, budgets, revocation stay in the CLI and the
   audit-gated API.
 - Auto-refresh or streaming — manual refresh only.
-- Charts, chart libraries, npm, bundlers, any frontend toolchain.
+- Chart libraries, npm, bundlers, any frontend toolchain (hand-built bars
+  and columns are in scope per the 0.2 amendment; libraries stay out).
 - Cookies, server-side sessions, login rate-limiting (loopback-pinned port;
   production seam per D13).
 - Per-key breakdown (key ids are opaque; team/model/day answer the cost
@@ -78,6 +79,12 @@ row, provider, logical and provider model, `route_reason`, `ttft_ms`,
 
 ## Amendments
 
+- 0.2 — (2026-12-12, Jay: "do u say w can do some charting on the html … fold
+  in PR #26") hand-built charts enter scope: cost bars on the by-model
+  ranking and day columns on the by-day view, drawn by the page itself —
+  one validated hue, no chart library, no toolchain, still rendered only
+  through createElement/textContent. The exact tables stay as the precise
+  view beside every chart.
 - 2026-12-12 — born at 0.1: decisions drafted on today's code.
 - 2026-12-12 — Jay ruled all four open points before any version bump: the
   shell serves at `/`; breakdown ships both `by_model` and `by_day`; refresh

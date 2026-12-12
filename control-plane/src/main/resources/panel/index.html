@@ -6,12 +6,14 @@
 <title>llm-gateway · usage</title>
 <style>
   :root {
-    --ink: #1a1d21;
-    --muted: #6b7280;
-    --line: #e5e7eb;
-    --bg: #fafafa;
+    --ink: #191919;
+    --muted: #666666;
+    --line: #e7e7eb;
+    --baseline: #c2c2c6;
+    --bg: #f9f9f9;
     --card: #ffffff;
     --accent: #0f766e;
+    --chart: #0d9488;
     --amber: #92400e;
     --red: #b91c1c;
   }
@@ -20,17 +22,14 @@
     margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-          "Helvetica Neue", Arial, sans-serif;
+    font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          Roboto, "Helvetica Neue", Arial, sans-serif;
   }
   h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: .01em; }
-  h2 { font-size: 13px; font-weight: 600; margin: 26px 0 8px; color: var(--muted);
+  h2 { font-size: 12px; font-weight: 600; margin: 24px 0 8px; color: var(--muted);
        text-transform: uppercase; letter-spacing: .06em; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           font-size: 12px; }
-  /* Request ids and timestamps are fixed-width; anything longer than the
-     column shows a proper ellipsis instead of running off the edge. */
-  td.mono { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
   .muted { color: var(--muted); }
 
   /* Login */
@@ -42,15 +41,19 @@
   #login-form input { flex: 1; }
 
   /* Main layout */
-  #main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px; }
+  #main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px;
+          transition: opacity .15s; }
+  #main.dim { opacity: .55; }
   header { display: flex; align-items: baseline; justify-content: space-between;
-           gap: 16px; }
+           gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
   #status { font-size: 12px; }
   #status.error { color: var(--red); }
 
-  /* Filters */
-  #filters { display: flex; align-items: end; gap: 14px; margin-top: 18px;
+  /* Filters: inputs grouped left, actions right of a hairline */
+  #filters { display: flex; align-items: end; gap: 14px; margin-top: 16px;
              flex-wrap: wrap; }
+  .filter-inputs { display: flex; align-items: end; gap: 14px; padding-right: 18px;
+                   border-right: 1px solid var(--line); }
   #filters label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
   input, button {
     font: inherit; color: var(--ink);
@@ -64,16 +67,44 @@
                           color: #fff; }
   button.ghost { background: transparent; color: var(--muted); }
 
-  /* Headline stats */
-  .stats { display: flex; gap: 36px; margin-top: 24px; flex-wrap: wrap; }
-  .stat { display: grid; gap: 2px; }
-  .stat b { font-size: 26px; font-weight: 600;
-            font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  /* Headline stats: display figures are proportional, tables align below */
+  .stats { display: flex; gap: 40px; margin-top: 22px; flex-wrap: wrap; }
+  .stat b { font-size: 27px; font-weight: 600; letter-spacing: -.01em; }
   .stat span { font-size: 12px; color: var(--muted); }
+  .stat { display: grid; gap: 2px; }
 
-  /* Tables */
+  /* Panels */
   .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
   @media (max-width: 900px) { .panels { grid-template-columns: 1fr; } }
+
+  /* Charts: thin marks, hairline baseline, one hue; labels in ink */
+  .chart { padding: 10px 12px 12px; }
+  .barrow { display: grid; grid-template-columns: minmax(96px, 1fr) 3fr auto;
+            align-items: center; gap: 10px; padding: 3px 4px;
+            border-radius: 6px; }
+  .barrow:hover, .barrow:focus-visible { background: rgba(13, 148, 136, .07); }
+  .barname { font-size: 13px; overflow: hidden; text-overflow: ellipsis;
+             white-space: nowrap; }
+  .barzone { position: relative; height: 13px;
+             border-left: 1px solid var(--baseline); }
+  .barfill { position: absolute; top: 0; bottom: 0; left: 0;
+             background: var(--chart); border-radius: 0 4px 4px 0; }
+  .barvalue { font-size: 12.5px; text-align: right; min-width: 9ch; }
+  .cols { display: flex; align-items: flex-end; gap: 6px; height: 110px;
+          border-bottom: 1px solid var(--baseline); padding: 0 4px; }
+  .colwrap { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+             height: 100%; border-radius: 6px; }
+  .colwrap:hover, .colwrap:focus-visible { background: rgba(13, 148, 136, .07); }
+  .colfill { background: var(--chart); border-radius: 4px 4px 0 0; min-height: 2px; }
+  .collabels { display: flex; gap: 6px; padding: 6px 4px 0; }
+  .collabel { flex: 1; text-align: center; font-size: 11.5px; color: var(--muted);
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tip { position: fixed; z-index: 10; max-width: 300px; pointer-events: none;
+         background: var(--ink); color: #fff; font-size: 12.5px; line-height: 1.5;
+         padding: 7px 10px; border-radius: 7px; }
+  .tip div { white-space: nowrap; }
+
+  /* Tables */
   .tablewrap { border: 1px solid var(--line); border-radius: 8px; overflow: auto;
                background: var(--card); }
   .tablewrap.tall { max-height: 480px; }
@@ -81,12 +112,17 @@
   th, td { padding: 6px 12px; text-align: left; white-space: nowrap; }
   th { position: sticky; top: 0; background: var(--card); color: var(--muted);
        font-size: 11px; font-weight: 600; text-transform: uppercase;
-       letter-spacing: .05em; border-bottom: 1px solid var(--line); }
+       letter-spacing: .05em; border-bottom: 1px solid var(--line);
+       padding-top: 8px; padding-bottom: 8px; }
   td { border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
   tbody tr:nth-child(even) { background: color-mix(in srgb, var(--line) 22%, transparent); }
+  tbody tr:hover { background: color-mix(in srgb, var(--chart) 8%, transparent); }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   td.unpriced { color: var(--amber); }
-  .empty { margin: 0; padding: 14px 12px; color: var(--muted); font-size: 13px; }
+  /* Request ids and timestamps are fixed-width; anything longer than the
+     column shows a proper ellipsis instead of running off the edge. */
+  td.mono { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+  .empty { margin: 0; padding: 16px 12px; color: var(--muted); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -110,8 +146,10 @@
   </header>
 
   <form id="filters">
-    <label>team <input type="text" id="team" placeholder="all teams"></label>
-    <label>day <input type="date" id="day"></label>
+    <div class="filter-inputs">
+      <label>team <input type="text" id="team" placeholder="all teams"></label>
+      <label>day <input type="date" id="day"></label>
+    </div>
     <button type="submit">Refresh</button>
     <button type="button" id="lock" class="ghost">Lock</button>
   </form>
@@ -121,17 +159,25 @@
   <div class="panels">
     <div>
       <h2>By model</h2>
-      <div id="by-model" class="tablewrap"></div>
+      <div class="tablewrap">
+        <div id="by-model-chart" class="chart"></div>
+        <div id="by-model"></div>
+      </div>
     </div>
     <div>
       <h2>By day</h2>
-      <div id="by-day" class="tablewrap"></div>
+      <div class="tablewrap">
+        <div id="by-day-chart" class="chart"></div>
+        <div id="by-day"></div>
+      </div>
     </div>
   </div>
 
   <h2>Recent requests</h2>
   <div id="rows" class="tablewrap tall"></div>
 </section>
+
+<div id="tip" class="tip" hidden></div>
 
 <script>
 'use strict';
@@ -151,11 +197,44 @@ function usd(micros) { return '$' + (Number(micros) / 1e6).toFixed(4); }
 function num(value) { return Number(value).toLocaleString('en-US'); }
 function when(ts) { return String(ts).replace('T', ' ').replace('Z', ''); }
 function token() { return sessionStorage.getItem(TOKEN_KEY) || ''; }
+function byId(id) { return document.getElementById(id); }
 
 function setStatus(text, isError) {
-  const node = document.getElementById('status');
+  const node = byId('status');
   node.textContent = text;
   node.classList.toggle('error', Boolean(isError));
+}
+
+/* ---- tooltip -------------------------------------------------------- */
+/* One shared tip for every chart mark; hover and keyboard focus show the
+   same text, and the tables below always carry the exact values a tooltip
+   previews. */
+
+const tip = () => byId('tip');
+
+function tipShow(lines, x, y) {
+  const node = tip();
+  node.replaceChildren();
+  lines.forEach(line => node.appendChild(el('div', null, line)));
+  node.hidden = false;
+  const pad = 14;
+  const left = Math.min(x + pad, window.innerWidth - node.offsetWidth - 8);
+  const top = Math.max(8, y - node.offsetHeight - pad);
+  node.style.left = left + 'px';
+  node.style.top = top + 'px';
+}
+
+function tipHide() { tip().hidden = true; }
+
+function attachTip(target, lines) {
+  target.addEventListener('mouseenter', event => tipShow(lines, event.clientX, event.clientY));
+  target.addEventListener('mousemove', event => tipShow(lines, event.clientX, event.clientY));
+  target.addEventListener('mouseleave', tipHide);
+  target.addEventListener('focus', () => {
+    const rect = target.getBoundingClientRect();
+    tipShow(lines, rect.left + rect.width / 2, rect.top);
+  });
+  target.addEventListener('blur', tipHide);
 }
 
 /* ---- data ---------------------------------------------------------- */
@@ -181,8 +260,8 @@ async function fetchJson(path) {
 
 function queryString() {
   const params = new URLSearchParams();
-  const team = document.getElementById('team').value.trim();
-  const day = document.getElementById('day').value;
+  const team = byId('team').value.trim();
+  const day = byId('day').value;
   if (team) { params.set('team', team); }
   if (day) { params.set('day', day); }
   const encoded = params.toString();
@@ -192,7 +271,7 @@ function queryString() {
 /* ---- rendering ------------------------------------------------------ */
 
 function tableInto(containerId, headers, rows, renderRow) {
-  const container = document.getElementById(containerId);
+  const container = byId(containerId);
   container.replaceChildren();
   if (!rows.length) {
     container.appendChild(el('p', 'empty', 'no rows in this window'));
@@ -211,7 +290,7 @@ function tableInto(containerId, headers, rows, renderRow) {
 }
 
 function renderHeadline(totals) {
-  const headline = document.getElementById('headline');
+  const headline = byId('headline');
   headline.replaceChildren();
   const cost = el('div', 'stat');
   cost.appendChild(el('b', null, usd(totals.cost_micros_sum)));
@@ -234,7 +313,58 @@ function measureCells(row, target) {
   target.appendChild(el('td', 'num', num(row.cache_read_input_tokens_sum)));
 }
 
+function renderByModelChart(rows) {
+  const chart = byId('by-model-chart');
+  chart.replaceChildren();
+  const max = rows.reduce((m, r) => Math.max(m, Number(r.cost_micros_sum) || 0), 0);
+  rows.forEach(row => {
+    const line = el('div', 'barrow');
+    line.tabIndex = 0;
+    line.appendChild(el('div', 'barname', row.logical_model + ' · ' + row.provider));
+    const zone = el('div', 'barzone');
+    const fill = el('div', 'barfill');
+    fill.style.width = max > 0
+      ? (100 * (Number(row.cost_micros_sum) || 0) / max).toFixed(2) + '%' : '0%';
+    zone.appendChild(fill);
+    line.appendChild(zone);
+    line.appendChild(el('div', 'barvalue', usd(row.cost_micros_sum)));
+    attachTip(line, [
+      row.logical_model + ' · ' + row.provider,
+      'cost ' + usd(row.cost_micros_sum),
+      num(row.priced_rows) + ' priced · ' + num(row.unpriced_rows) + ' unpriced',
+      num(row.input_tokens_sum) + ' in / ' + num(row.output_tokens_sum) + ' out tokens'
+    ]);
+    chart.appendChild(line);
+  });
+}
+
+function renderByDayChart(rows) {
+  const chart = byId('by-day-chart');
+  chart.replaceChildren();
+  if (!rows.length) { return; }
+  const max = rows.reduce((m, r) => Math.max(m, Number(r.cost_micros_sum) || 0), 0);
+  const cols = el('div', 'cols');
+  const labels = el('div', 'collabels');
+  rows.forEach(row => {
+    const wrap = el('div', 'colwrap');
+    wrap.tabIndex = 0;
+    const fill = el('div', 'colfill');
+    fill.style.height = max > 0
+      ? Math.max(2, 100 * (Number(row.cost_micros_sum) || 0) / max).toFixed(1) + '%' : '2px';
+    wrap.appendChild(fill);
+    attachTip(wrap, [
+      row.day + ' (UTC)',
+      'cost ' + usd(row.cost_micros_sum),
+      num(row.priced_rows) + ' priced · ' + num(row.unpriced_rows) + ' unpriced'
+    ]);
+    cols.appendChild(wrap);
+    labels.appendChild(el('div', 'collabel', row.day.slice(5)));
+  });
+  chart.append(cols, labels);
+}
+
 function renderByModel(rows) {
+  renderByModelChart(rows);
   tableInto('by-model', [
     { label: 'model' }, { label: 'provider' }, { label: 'cost', cls: 'num' },
     { label: 'priced', cls: 'num' }, { label: 'unpriced', cls: 'num' },
@@ -250,6 +380,7 @@ function renderByModel(rows) {
 }
 
 function renderByDay(rows) {
+  renderByDayChart(rows);
   tableInto('by-day', [
     { label: 'day (UTC)' }, { label: 'cost', cls: 'num' },
     { label: 'priced', cls: 'num' }, { label: 'unpriced', cls: 'num' },
@@ -295,25 +426,27 @@ function renderRecent(rows) {
 /* ---- views ---------------------------------------------------------- */
 
 function showLogin(message) {
-  document.getElementById('main').hidden = true;
-  document.getElementById('login').hidden = false;
+  byId('main').hidden = true;
+  byId('login').hidden = false;
   // Leaving the login view drops every rendered ledger value with it: the
   // hidden DOM must not keep showing what the token gated.
-  ['headline', 'by-model', 'by-day', 'rows'].forEach(id => {
-    document.getElementById(id).replaceChildren();
+  ['headline', 'by-model-chart', 'by-model', 'by-day-chart', 'by-day', 'rows'].forEach(id => {
+    byId(id).replaceChildren();
   });
-  const note = document.getElementById('login-message');
+  tipHide();
+  const note = byId('login-message');
   note.hidden = !message;
   note.textContent = message || '';
 }
 
 function showMain() {
-  document.getElementById('login').hidden = true;
-  document.getElementById('main').hidden = false;
+  byId('login').hidden = true;
+  byId('main').hidden = false;
 }
 
 async function refresh() {
   setStatus('loading…');
+  byId('main').classList.add('dim');
   const suffix = queryString();
   try {
     const results = await Promise.all([
@@ -338,14 +471,16 @@ async function refresh() {
       ? 'control-plane unreachable'
       : (failure && failure.message) || 'request failed';
     setStatus(text, true);
+  } finally {
+    byId('main').classList.remove('dim');
   }
 }
 
 /* ---- wiring --------------------------------------------------------- */
 
-document.getElementById('login-form').addEventListener('submit', event => {
+byId('login-form').addEventListener('submit', event => {
   event.preventDefault();
-  const input = document.getElementById('token-input');
+  const input = byId('token-input');
   sessionStorage.setItem(TOKEN_KEY, input.value.trim());
   // The input must not hold the token after submit — Lock then Open must
   // never re-authenticate on a stale field.
@@ -354,12 +489,12 @@ document.getElementById('login-form').addEventListener('submit', event => {
   refresh();
 });
 
-document.getElementById('filters').addEventListener('submit', event => {
+byId('filters').addEventListener('submit', event => {
   event.preventDefault();
   refresh();
 });
 
-document.getElementById('lock').addEventListener('click', () => {
+byId('lock').addEventListener('click', () => {
   sessionStorage.removeItem(TOKEN_KEY);
   showLogin();
 });
