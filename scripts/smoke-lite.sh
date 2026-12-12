@@ -292,8 +292,13 @@ print(ready[0]["metadata"]["name"] if ready else "")')
     echo "no ready gateway pod to pin for the breaker leg"
     exit 1
   fi
-  TUNNEL="http://127.0.0.1:18080"
-  kubectl -n llm port-forward "pod/$BURST_POD" 18080:8080 > /dev/null 2>&1 &
+  # kubectl picks the local port (":8080") — a hardcoded one can collide
+  # with anything else on the host (a stale kind cluster's port mappings,
+  # for instance), and a port-forward that cannot bind dies silently into
+  # its redirect.
+  PF_OUT=/tmp/llm-smoke-pf.out
+  : > "$PF_OUT"
+  kubectl -n llm port-forward "pod/$BURST_POD" :8080 > "$PF_OUT" 2>&1 &
   TUNNEL_PID=$!
   stop_tunnel() {
     kill "$TUNNEL_PID" 2> /dev/null || true
@@ -302,8 +307,18 @@ print(ready[0]["metadata"]["name"] if ready else "")')
   # An interrupted leg must not leave the port-forward holding the port.
   trap 'stop_tunnel; restore_glm_url' EXIT
   TUNNEL_UP=no
+  TUNNEL=""
   for _ in $(seq 1 40); do
-    if curl -fsS "$TUNNEL/healthz" > /dev/null 2>&1; then TUNNEL_UP=yes; break; fi
+    PORT=$(grep -oE '127\.0\.0\.1:[0-9]+' "$PF_OUT" 2>/dev/null | head -1 | cut -d: -f2 || true)
+    if [ -n "$PORT" ]; then
+      TUNNEL="http://127.0.0.1:$PORT"
+      if curl -fsS "$TUNNEL/healthz" > /dev/null 2>&1; then TUNNEL_UP=yes; break; fi
+    fi
+    if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+      stop_tunnel
+      echo "port-forward to $BURST_POD died: $(grep -v '^$' "$PF_OUT" | tail -2)"
+      exit 1
+    fi
     sleep 0.25
   done
   if [ "$TUNNEL_UP" != yes ]; then

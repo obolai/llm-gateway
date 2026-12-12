@@ -616,3 +616,14 @@ the sweep ordering keeps every boundary compiling). Conflict-scan rows:
 - [2026-12-12] **T2 approval (Jay)** on the whole-branch seat's restated
   claim; approve-and-deploy. Deploy dispatched by the controller; the
   smoke's breaker-counter leg gets its first cluster execution.
+
+- [2026-12-12] **Deployed; smoke green on the third run — two defects in
+  the leg's first cluster executions, both named by the unexercised-
+  falsifier rule.** (1) The hardcoded local port 18080 is bound on this
+  host by a stale genie kind cluster's port mapping; the tunnel died into
+  its /dev/null redirect. kubectl now picks an ephemeral port, parsed from
+  its output, with a dead-process check that names the failure. (2) The
+  port-parse grep's no-match exit killed the script silently under
+  set -euo pipefail on the first poll iteration; guarded with || true.
+  Final run: every leg green — breaker counter exposed on the pinned
+  replica, ledger rows stamped registry 2026-12-11.1, failover metered.
