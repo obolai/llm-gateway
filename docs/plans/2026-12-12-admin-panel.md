@@ -275,5 +275,21 @@ the most capable tier.
   `cost_micros`/`ttft_ms` against the wire contract end to end
   (`getLong`/`getInt` columns are always numeric) and forced an uncached
   test rerun: 0 failures.
+- **Whole-branch review** (top-tier seat, read-only): verdict
+  **approve-with-fixes**. All three findings **fixed** in `3b5dd8e`:
+  (1) critical — the AP5 startup falsifier (asset stripped ⇒ exit 2, one
+  ERROR line naming the resource) had been dropped from the plan's tasks;
+  restored as `PanelAsset.loadOrFail` + `missingAssetFailsStartupWithOneErrorLineAndExitTwo`,
+  the drift the reviewer traced to Task 2's skipped red; (2) smoke's
+  by_day leg compared UTC buckets against the host-local date — false red
+  00:00–08:00 on a +0800 host; now `datetime.now(timezone.utc)`;
+  (3) Lock left the live token in the login input — submit now clears the
+  field and leaving the main view drops every rendered table. Folded-in
+  minors: AdminServer javadoc names the panel shell's unauthenticated
+  route; asset scans use `Locale.ROOT`. Declined (noted, no finding): a
+  mutation-method token scan — the wall held by inspection and such a scan
+  false-reds on prose. Duties the read-only seat could not run were done by
+  the implementer post-fix: `./gradlew check` green (all modules),
+  `make check-sdd` clean, `git diff main...admin-panel -- gateway/` empty.
 - Full `./gradlew check` green; `make check-sdd` clean at this point.
   Deploy + live smoke + screenshot: pending.
