@@ -2,10 +2,10 @@
 
 ```yaml
 id: 2026-12-11-failover-stickiness
-status: approved
+status: implemented
 version: 0.3
 supersedes: none
-implemented-by: none  # stamped at merge
+implemented-by: "#17"
 criticality: T2  # routing is the availability path and the money path — which
                  # provider serves a request decides both its latency and its
                  # spend, and this phase changes when that choice flips
