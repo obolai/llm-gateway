@@ -263,5 +263,17 @@ the most capable tier.
   (deterministic sums stay in the suite). `bash -n` clean; live execution
   is the deploy gate's to prove.
 - **Task 5** — README section added, roadmap row removed, anchor updated.
+- **Tasks 2–3 review** — verdict: approve, 0 blockers, 0 should-fix, 3 nits.
+  Dispositions: 401 leaves a dead token in sessionStorage (nit) → **fixed**
+  in `5a38f34` (auth failure now clears the stored token before
+  re-prompting); dead `assertNotNull` in the asset gate (nit) → **fixed**,
+  same commit; gate does not ban protocol-relative URLs (nit) →
+  **declined**: a naive `//` scan false-reds on JS line comments, and the
+  asset carries no URL-bearing attributes at all — fetch paths are
+  hardcoded literals — so the ban strengthens when a URL-bearing attribute
+  ever enters the asset. Reviewer verified the null-only semantics of
+  `cost_micros`/`ttft_ms` against the wire contract end to end
+  (`getLong`/`getInt` columns are always numeric) and forced an uncached
+  test rerun: 0 failures.
 - Full `./gradlew check` green; `make check-sdd` clean at this point.
   Deploy + live smoke + screenshot: pending.
