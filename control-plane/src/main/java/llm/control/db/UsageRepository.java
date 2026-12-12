@@ -167,15 +167,10 @@ public final class UsageRepository {
         });
     }
 
-    /** Team/date window the row listing and the totals share: composed once and
-     * bound as parameters only, so the two can never filter differently.
-     * Names stay e.-qualified — the team join makes bare ones ambiguous.
-     */
-
-    /**
-     * Team/date window the row listing and the totals share: composed once and
-     * bound as parameters only, so the two can never filter differently.
-     * Names stay e.-qualified — the team join makes bare ones ambiguous.
+    /** Team/date window the listing, totals, and breakdowns all share:
+     * composed once and bound as parameters only, so the queries can never
+     * filter differently. Names stay e.-qualified — the team join makes bare
+     * ones ambiguous.
      */
     private record Window(String team, LocalDate day) {
 
