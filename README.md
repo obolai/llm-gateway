@@ -301,12 +301,9 @@ log every behavioural change amends.
 
 ## Roadmap
 
-- **Session affinity** — deliberately not built. Recovery flips every session
-  home at once; the accepted cost is one cold-cache first turn per session that
-  warmed on the failover provider. The ledger records which provider served each
-  turn and its time-to-first-byte, so the revival signal — post-recovery TTFT
-  regressions — is observable without building anything; if it appears,
-  per-session homes earn their own spec.
+- **Session affinity** — holding a session on the provider that served its
+  previous turn, so a session that warmed on a failover provider keeps its
+  prompt cache instead of flipping home on recovery.
 - **Admin panel** — a read-only cost and usage view over the ledger;
   `GET /usage` already serves the data.
 - **Broader provider set** — Kimi and others, each behind the same registry,
