@@ -2,9 +2,10 @@
 # Renders the SDD standard's stage projections (.claude/skills/sdd-*/SKILL.md) from
 # docs/sdd-standard.md — the single source of truth. Never hand-edit a projection:
 # edit the standard, re-run this, commit both.
-# Every projection carries the glossary, then renders its sections rules-lean:
-# rule bullets with their why lines, short statements, literal templates, and
-# tables. The long narratives stay in the standard; a seat loads what it acts on.
+# Every projection opens with the terms every stage uses and the citation forms,
+# then renders its sections rules-lean: rule bullets with their why lines, short
+# statements, literal templates, and tables. Other terms are defined in the rule
+# that uses them. The long narratives stay in the standard.
 # Guard: a clean regeneration must produce no diff (stale projections fail the check).
 set -euo pipefail
 
@@ -71,8 +72,8 @@ skill() {
     echo "description: $desc"
     echo "---"
     echo
-    echo "## Glossary"
-    section "Glossary"
+    echo "## Terms and citation forms"
+    section "Terms every stage uses"
     for heading in "$@"; do
       echo
       echo "## $heading"

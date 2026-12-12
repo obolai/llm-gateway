@@ -10,9 +10,11 @@ supersedes: none
 amendments:
   - >-
     0.6 — restructure for human readability and machine effectiveness
-    (2026-12-12): lifecycle map and glossary added; rules given stable
-    decimal IDs and one-line rationales; front-matter and PR-body shapes
-    become literal template blocks; section numbers, hard-rule numbering,
+    (2026-12-12): lifecycle map added; rules given stable decimal IDs and
+    one-line rationales; front-matter and PR-body shapes become literal
+    template blocks; terms defined in the rule that uses them, behind a
+    short shared opening for the terms every stage uses and the citation
+    forms; section numbers, hard-rule numbering,
     and every normative statement from 0.5 preserved. Roles are named by
     function only — the approver, never a person. §2.1 now states the
     falsifier's runnable axis — a falsifier is a named, runnable check, and
@@ -23,10 +25,10 @@ amendments:
     independently of its author (§10.1–10.2). One citation grammar (`§5`
     is a section, `§5.3` a rule). Hard rules show their IDs: an older
     artifact's "hard rule 7" means §7.7. Render-script wiring in this
-    change: every projection carries the glossary (§9.2), and the script
-    renders rules-lean projections — rules with their one-line whys,
-    short statements, templates, and tables; the long narratives stay in
-    this source.
+    change: every projection opens with the shared terms and citation
+    forms (§9.2), and the script renders rules-lean projections — rules
+    with their one-line whys, short statements, templates, and tables; the
+    long narratives stay in this source.
   - >-
     0.5 — retro harvest at the phase-5 merge (PR #12): one §8 row (retry
     starvation at the second boundary); findings-are-claims appended to the
@@ -81,38 +83,18 @@ Two principles organize everything:
    claim in their own words first (§4.2, §6.1).
 6. **Harvest** — feed what the run taught back into this standard (§10).
 
-These six lines and the glossary below are orientation, not normative text:
-they may restate what later sections specify. Normative text appears once,
-in its section, and a summary may not drift from it.
+These six lines are orientation, not normative text: they may restate
+what later sections specify. Normative text appears once, in its section,
+and a summary may not drift from it.
 
-## Glossary
+## Terms every stage uses, and how artifacts cite
 
-| Term | Plain meaning | Where |
-|---|---|---|
-| meta artifacts | The documents that describe the work: spec, plan, task instructions, execution log, review findings, PR bodies | §7.8 |
-| shipped code | Everything in the product tree a consumer runs: sources, tests, build and deploy scripts — not documentation or working state | §7.1, §7.8 |
-| execution log | The working-state record of one plan's run: progress, rulings, findings, dispositions. Tool-provided; this standard norms its guarantees, never its format or location | §1, §3.4 |
-| seat | A role in the process, filled by an agent or a human: implementer, reviewer, controller, approver | §3, §5.7 |
-| controller | The seat running the loop: dispatches briefs, verifies findings, logs rulings | §5.6 |
-| falsifier | The test, check, or gate that fails if a decision is wrong | §2.1 |
-| decision identifier | The stable ID a spec's decisions table assigns to a row (`D7`), citable across meta artifacts | §2, §7.8 |
-| pin | A test's intent plus the assertions that matter, written in the plan | §3.1 |
-| pattern-pointer | Delegating mechanics to a repo idiom ("match X, here is the delta") — legal; deferring a decision ("add error handling") — not | §3.2 |
-| the wall | A spec's out-of-scope list: what is deliberately not built | §2 |
-| tier | Criticality class T0/T1/T2 routing how much review a diff owes | §4 |
-| floor | The minimum tier a diff's paths force, regardless of its label | §4.1 |
-| claim | The PR's one-sentence plain-words statement of what the change does | §6.1 |
-| route | The PR body's reading order for a reviewer who missed the design | §6 |
-| disposition | How a finding ends: fixed, or declined with a recorded reason | §5.2 |
-| ruling | A logged mid-flight deviation from the plan: what changed, why, cost-if-wrong | §3.4, §5 |
-| constraints lens | The excerpt handed to a reviewer: the decision rows in scope plus the hard rules matching the diff's paths | §5.4 |
-| harvest | The retro step where a run's lessons become registry rows, scanner rules, template fields, or hard rules | §10.5 |
-| calibration | Planting a known defect to test that the review stack catches it | §10.1 |
-| escape analysis | Mapping a defect that reached main back to the gate that should have caught it | §10.3 |
-
-**Citation forms:** `§5` is a section, `§5.3` a rule; spec decisions as
-`D7@0.2`, registry rows by pattern name. Meta artifacts cite; shipped code
-never carries identifiers (§7.1, §7.8).
+- **Seat** — a role in the process, filled by an agent or a human:
+  implementer, reviewer, controller, approver. Every other term is defined
+  in the rule that uses it.
+- **Citation forms:** `§5` is a section, `§5.3` a rule; spec decisions as
+  `D7@0.2`, registry rows by pattern name. Artifacts that describe the work
+  cite; shipped code never carries identifiers (§7.1, §7.8).
 
 ## 1. The artifacts and what each one owes
 
@@ -195,9 +177,11 @@ seats:
 ```
 
 - **3.1 — Plans are decision-complete, not code-complete.** Fully
-  specified: interfaces, exact values (constants, SQL, wire formats,
-  strings), pins, sequencing constraints, acceptance criteria. Code appears
-  only where the code *is* the decision. *Why:* a postponed decision
+  specified: interfaces (names, signatures), exact values (constants, SQL,
+  wire formats, strings), **pins** (each test's intent plus the assertions
+  that matter), sequencing constraints (what must compile after what),
+  acceptance criteria. Code appears only where the code *is* the decision.
+  *Why:* a postponed decision
   surfaces mid-execution, where it costs a stop instead of a thought.
 - **3.2 — Pattern-pointer, never placeholder.** "Match the repository's
   idiom for X, here is the delta" delegates mechanics — valid. "Add
@@ -210,9 +194,11 @@ seats:
   both flatten edge replies (an empty pending list answers an empty array,
   not nil; a trimmed pending entry returns null fields); the server is the
   only authority.
-- **3.4 — Plans freeze at dispatch; the log outranks them after.** Every
-  mid-flight deviation lands as a logged ruling: what changed, why,
-  cost-if-wrong. *Why:* a deviation that dies with the working state was a
+- **3.4 — Plans freeze at dispatch; the execution log outranks them
+  after.** The execution log is the working record of the run — progress,
+  rulings, findings, dispositions; tool-provided, so this standard norms
+  its guarantees, never its format or location. Every mid-flight deviation
+  lands as a logged ruling: what changed, why, cost-if-wrong. *Why:* a deviation that dies with the working state was a
   decision made in secret.
 - **3.5 — State the implementer-tier assumption.** Capable implementers
   with repository access get decision-completeness; constrained or
@@ -231,9 +217,10 @@ wrote it**: blast radius, reversibility, contract surface.
 | **T2** | Money, auth/tenancy, schema, public contracts, security surface | Full stack + security seat when applicable + live gates | Deep read; **restated claim** required |
 
 - **4.1 — The floor rule.** Effective tier = `max(claimed, path-triggered
-  floor)`. Migrations, security boundaries, and money paths are T2 whatever
-  the label says. Escalation is automatic; de-escalation requires the
-  approver's recorded sign-off. Amending this standard is permanently T2.
+  floor)`; the floor is the minimum tier the diff's paths force. Migrations,
+  security boundaries, and money paths are T2 whatever the label says.
+  Escalation is automatic; de-escalation requires the approver's recorded
+  sign-off. Amending this standard is permanently T2.
   *Why:* the common misjudgment is not malice, just an author who did not
   realize which tree they were standing in.
 - **4.2 — Solo configuration.** One person fills every human seat. Agent
@@ -265,14 +252,17 @@ wrote it**: blast radius, reversibility, contract surface.
   checks spec↔plan drift: does the shipped behavior match the spec's testing
   expectations as written, not as the plan paraphrased them? *Why:* per-task
   seats bless their tree; only a cross-cutting seat sees the forest (§10.4).
-- **5.6 — The controller verifies, then dispatches.** A reviewer's finding
-  is a claim like any other: verify a blocker against the tree before
+- **5.6 — The controller verifies, then dispatches.** The controller is the
+  seat running the loop: it dispatches briefs, verifies findings, and logs
+  rulings. A reviewer's finding is a claim like any other: verify a blocker
+  against the tree before
   fixing; a refuted finding is recorded as refuted, never silently dropped.
   The controller runs the §8 checks too. *Why:* the registry already
   existed when a signature change broke ten call sites and was found by
   compile error, not grep.
-- **5.7 — Each seat runs on the model its plan declares, and the log records
-  which model produced which artifact.** A seat that cannot run on the named
+- **5.7 — Each seat runs on the model its plan declares, and the execution
+  log — the working record of the run (§3.4) — records which model produced
+  which artifact.** A seat that cannot run on the named
   model says so at dispatch rather than substituting silently. *Why:* a
   later reader must be able to see when one family wrote and reviewed the
   same diff.
@@ -310,7 +300,9 @@ Each rule states its rationale. Rationale is what teaches; history is what
 ages. The numbers are a cited contract — do not renumber.
 
 - **7.1 — Comments and test intentions are self-contained.** No spec, plan,
-  or decision identifiers in shipped code. *Why:* the code outlives the
+  or decision identifiers in shipped code — sources, tests, build and deploy
+  scripts, everything a consumer of the repository runs; documentation and
+  working state are not shipped code. *Why:* the code outlives the
   documents; a comment that points at a moving document forces the reader
   on a hunt it should not need.
 - **7.2 — Intent is optional; when present it must earn its place.** A test
@@ -340,11 +332,13 @@ ages. The numbers are a cited contract — do not renumber.
   transcripts. *Why:* a boundary must not improvise: a re-serialized body,
   a logged secret, or an appended footer each changes what a provider, a
   log reader, or a client sees without anyone deciding to.
-- **7.8 — Decision identifiers live in meta artifacts only.** Those are the
-  spec, plan, task instructions (the per-task sheet an implementer
-  receives), execution log, review findings, and PR bodies; never in
-  shipped code. *Why:* an ID is a pointer into a document
-  that amends and moves; shipped code is the thing that stays.
+- **7.8 — Decision identifiers live in meta artifacts only.** A decision
+  identifier is the stable ID a spec's decisions table assigns a row
+  (`D7`). Identifiers appear in the meta artifacts — the spec, plan, task
+  instructions (the per-task sheet an implementer receives), execution log,
+  review findings, and PR bodies — and never in shipped code. *Why:* an ID
+  is a pointer into a document that amends and moves; shipped code is the
+  thing that stays.
 
 ## 8. Defect-pattern registry
 
@@ -384,8 +378,9 @@ repository earned.
 - **9.2 — Projections are wiring, not standard.** This document is
   projected into stage-scoped views (spec / plan / execute / pr / retro)
   by a repo-local render script; each view is what a seat loads for its
-  stage, and every projection carries the glossary so a seat never meets
-  a term it has no definition for. Another environment renders its own or
+  stage, and every projection opens with the terms every stage uses, so a
+  seat never meets a term it has no definition for — every other term is
+  defined in the rule that uses it. Another environment renders its own or
   reads this file. Never hand-edit a projection — edit here, re-render.
   *Why:* what a seat never loads, it cannot follow.
 

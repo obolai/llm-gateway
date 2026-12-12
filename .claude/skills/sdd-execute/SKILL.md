@@ -3,34 +3,14 @@ name: sdd-execute
 description: Load for implementer, reviewer, and controller seats during execution — gates, dispositions, hard rules (SDD standard)
 ---
 
-## Glossary
+## Terms and citation forms
 
-| Term | Plain meaning | Where |
-|---|---|---|
-| meta artifacts | The documents that describe the work: spec, plan, task instructions, execution log, review findings, PR bodies | §7.8 |
-| shipped code | Everything in the product tree a consumer runs: sources, tests, build and deploy scripts — not documentation or working state | §7.1, §7.8 |
-| execution log | The working-state record of one plan's run: progress, rulings, findings, dispositions. Tool-provided; this standard norms its guarantees, never its format or location | §1, §3.4 |
-| seat | A role in the process, filled by an agent or a human: implementer, reviewer, controller, approver | §3, §5.7 |
-| controller | The seat running the loop: dispatches briefs, verifies findings, logs rulings | §5.6 |
-| falsifier | The test, check, or gate that fails if a decision is wrong | §2.1 |
-| decision identifier | The stable ID a spec's decisions table assigns to a row (`D7`), citable across meta artifacts | §2, §7.8 |
-| pin | A test's intent plus the assertions that matter, written in the plan | §3.1 |
-| pattern-pointer | Delegating mechanics to a repo idiom ("match X, here is the delta") — legal; deferring a decision ("add error handling") — not | §3.2 |
-| the wall | A spec's out-of-scope list: what is deliberately not built | §2 |
-| tier | Criticality class T0/T1/T2 routing how much review a diff owes | §4 |
-| floor | The minimum tier a diff's paths force, regardless of its label | §4.1 |
-| claim | The PR's one-sentence plain-words statement of what the change does | §6.1 |
-| route | The PR body's reading order for a reviewer who missed the design | §6 |
-| disposition | How a finding ends: fixed, or declined with a recorded reason | §5.2 |
-| ruling | A logged mid-flight deviation from the plan: what changed, why, cost-if-wrong | §3.4, §5 |
-| constraints lens | The excerpt handed to a reviewer: the decision rows in scope plus the hard rules matching the diff's paths | §5.4 |
-| harvest | The retro step where a run's lessons become registry rows, scanner rules, template fields, or hard rules | §10.5 |
-| calibration | Planting a known defect to test that the review stack catches it | §10.1 |
-| escape analysis | Mapping a defect that reached main back to the gate that should have caught it | §10.3 |
-
-**Citation forms:** `§5` is a section, `§5.3` a rule; spec decisions as
-`D7@0.2`, registry rows by pattern name. Meta artifacts cite; shipped code
-never carries identifiers (§7.1, §7.8).
+- **Seat** — a role in the process, filled by an agent or a human:
+  implementer, reviewer, controller, approver. Every other term is defined
+  in the rule that uses it.
+- **Citation forms:** `§5` is a section, `§5.3` a rule; spec decisions as
+  `D7@0.2`, registry rows by pattern name. Artifacts that describe the work
+  cite; shipped code never carries identifiers (§7.1, §7.8).
 
 
 ## 5. Execution standard
@@ -55,14 +35,17 @@ never carries identifiers (§7.1, §7.8).
   checks spec↔plan drift: does the shipped behavior match the spec's testing
   expectations as written, not as the plan paraphrased them? *Why:* per-task
   seats bless their tree; only a cross-cutting seat sees the forest (§10.4).
-- **5.6 — The controller verifies, then dispatches.** A reviewer's finding
-  is a claim like any other: verify a blocker against the tree before
+- **5.6 — The controller verifies, then dispatches.** The controller is the
+  seat running the loop: it dispatches briefs, verifies findings, and logs
+  rulings. A reviewer's finding is a claim like any other: verify a blocker
+  against the tree before
   fixing; a refuted finding is recorded as refuted, never silently dropped.
   The controller runs the §8 checks too. *Why:* the registry already
   existed when a signature change broke ten call sites and was found by
   compile error, not grep.
-- **5.7 — Each seat runs on the model its plan declares, and the log records
-  which model produced which artifact.** A seat that cannot run on the named
+- **5.7 — Each seat runs on the model its plan declares, and the execution
+  log — the working record of the run (§3.4) — records which model produced
+  which artifact.** A seat that cannot run on the named
   model says so at dispatch rather than substituting silently. *Why:* a
   later reader must be able to see when one family wrote and reviewed the
   same diff.
@@ -74,7 +57,9 @@ Each rule states its rationale. Rationale is what teaches; history is what
 ages. The numbers are a cited contract — do not renumber.
 
 - **7.1 — Comments and test intentions are self-contained.** No spec, plan,
-  or decision identifiers in shipped code. *Why:* the code outlives the
+  or decision identifiers in shipped code — sources, tests, build and deploy
+  scripts, everything a consumer of the repository runs; documentation and
+  working state are not shipped code. *Why:* the code outlives the
   documents; a comment that points at a moving document forces the reader
   on a hunt it should not need.
 - **7.2 — Intent is optional; when present it must earn its place.** A test
@@ -104,9 +89,11 @@ ages. The numbers are a cited contract — do not renumber.
   transcripts. *Why:* a boundary must not improvise: a re-serialized body,
   a logged secret, or an appended footer each changes what a provider, a
   log reader, or a client sees without anyone deciding to.
-- **7.8 — Decision identifiers live in meta artifacts only.** Those are the
-  spec, plan, task instructions (the per-task sheet an implementer
-  receives), execution log, review findings, and PR bodies; never in
-  shipped code. *Why:* an ID is a pointer into a document
-  that amends and moves; shipped code is the thing that stays.
+- **7.8 — Decision identifiers live in meta artifacts only.** A decision
+  identifier is the stable ID a spec's decisions table assigns a row
+  (`D7`). Identifiers appear in the meta artifacts — the spec, plan, task
+  instructions (the per-task sheet an implementer receives), execution log,
+  review findings, and PR bodies — and never in shipped code. *Why:* an ID
+  is a pointer into a document that amends and moves; shipped code is the
+  thing that stays.
 
