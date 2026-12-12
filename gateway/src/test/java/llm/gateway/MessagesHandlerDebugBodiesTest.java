@@ -179,6 +179,19 @@ class MessagesHandlerDebugBodiesTest {
     }
 
     @Test
+    void aConfiguredCapTruncatesAtTheConfiguredBound() throws Exception {
+        boot(new DebugBodies(true, 256), FakeProvider.startJson(200,
+                "{\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}"), "provider-key");
+        post("{\"model\":\"glm-5.3\",\"messages\":[{\"role\":\"user\",\"content\":\""
+             + "x".repeat(512) + "\"}]}");
+        JsonNode line = logs.await("debug_request_body");
+        assertTrue(line.path("body").asText().contains("[truncated: first 256 of "),
+                line.path("body").asText());
+        assertTrue(line.path("bytes").asLong() > 256,
+                "the pin's body must actually exceed the configured cap");
+    }
+
+    @Test
     void headerContentNeverReachesALineEvenWithBodiesOn() throws Exception {
         // Bodies on is the sanctioned exposure; headers are not part of it.
         // Each key-carrying header is planted under a marker and searched for

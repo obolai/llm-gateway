@@ -490,6 +490,36 @@ class GatewayConfigTest {
     }
 
     @Test
+    void debugBodyCapDefaultsTo64KiBAndOverrides() {
+        GatewayConfig def = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GATEWAY_STATIC_KEY", "sk-static-test",
+                "REGISTRY_PATH", REGISTRY.toString(),
+                "GATEWAY_DEBUG_BODIES", "true"), logger(), failures());
+        assertEquals(64 * 1024, def.debugBodyCapBytes());
+
+        GatewayConfig big = GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GATEWAY_STATIC_KEY", "sk-static-test",
+                "REGISTRY_PATH", REGISTRY.toString(),
+                "GATEWAY_DEBUG_BODIES", "true",
+                "GATEWAY_DEBUG_BODY_CAP_BYTES", "4194304"), logger(), failures());
+        assertEquals(4_194_304, big.debugBodyCapBytes());
+    }
+
+    @Test
+    void debugBodyCapGarbageFailsFast() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> GatewayConfig.load(env(
+                        "LLM_AUTH_MODE", "static",
+                        "GATEWAY_STATIC_KEY", "sk-static-test",
+                        "REGISTRY_PATH", REGISTRY.toString(),
+                        "GATEWAY_DEBUG_BODY_CAP_BYTES", "abc"), logger(), failures()));
+        assertTrue(e.getMessage().contains("GATEWAY_DEBUG_BODY_CAP_BYTES"), e.getMessage());
+        assertEquals(List.of(2), exits, exits::toString);
+    }
+
+    @Test
     void debugBodiesGarbageFailsFast() {
         // The switch takes exactly true or false — no case folding, no 1/0.
         // A near-miss like True must not silently pick a side of the one

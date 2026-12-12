@@ -58,7 +58,7 @@ public final class Main {
                             new Providers(config.providers()), new AnthropicProviderClient(),
                             breakers, metrics, enforcement,
                             usagePublisher::publish,
-                            new DebugBodies(config.debugBodies()),
+                            new DebugBodies(config.debugBodies(), config.debugBodyCapBytes()),
                             log),
                     new ModelsHandler(config.authSource(), config.registry(), log),
                     new AdminBreakersHandler(breakers, config.registry(), config.adminToken(), log),

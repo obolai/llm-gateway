@@ -20,9 +20,15 @@ public final class DebugBodies {
     public static final int MAX_BODY_BYTES = 64 * 1024;
 
     private final boolean enabled;
+    private final int maxBodyBytes;
 
     public DebugBodies(boolean enabled) {
+        this(enabled, MAX_BODY_BYTES);
+    }
+
+    public DebugBodies(boolean enabled, int maxBodyBytes) {
         this.enabled = enabled;
+        this.maxBodyBytes = maxBodyBytes;
     }
 
     public boolean enabled() {
@@ -36,22 +42,22 @@ public final class DebugBodies {
      */
     public void requestBody(Log requestLog, byte[] body) {
         if (enabled && requestLog.isDebugEnabled()) {
-            line(requestLog, "debug_request_body", body, body.length);
+            line(requestLog, "debug_request_body", body, body.length, maxBodyBytes);
         }
     }
 
     /** A capture for one response: fed every byte as it is copied out, emitted once when the copy ends. */
     public Capture responseCapture() {
-        return new Capture(enabled);
+        return new Capture(enabled, maxBodyBytes);
     }
 
     /** The capped text of a body: its first bytes, plus a marker when more were left out. */
-    private static void line(Log requestLog, String event, byte[] captured, long fullBytes) {
-        int kept = (int) Math.min(captured.length, MAX_BODY_BYTES);
+    private static void line(Log requestLog, String event, byte[] captured, long fullBytes, int maxBodyBytes) {
+        int kept = (int) Math.min(captured.length, maxBodyBytes);
         StringBuilder text = new StringBuilder(kept + 64);
         text.append(new String(captured, 0, kept, StandardCharsets.UTF_8));
-        if (fullBytes > MAX_BODY_BYTES) {
-            text.append("\n[truncated: first ").append(MAX_BODY_BYTES)
+        if (fullBytes > maxBodyBytes) {
+            text.append("\n[truncated: first ").append(maxBodyBytes)
                     .append(" of ").append(fullBytes).append(" bytes]");
         }
         requestLog.debug(event, "body", new Verbatim(text.toString()), "bytes", fullBytes);
@@ -68,11 +74,13 @@ public final class DebugBodies {
     public static final class Capture {
 
         private final boolean active;
+        private final int maxBodyBytes;
         private ByteArrayOutputStream buffer;
         private long totalBytes;
 
-        private Capture(boolean active) {
+        private Capture(boolean active, int maxBodyBytes) {
             this.active = active;
+            this.maxBodyBytes = maxBodyBytes;
         }
 
         /** Counts a chunk that went by and keeps it, up to the cap. */
@@ -84,7 +92,7 @@ public final class DebugBodies {
             if (buffer == null) {
                 buffer = new ByteArrayOutputStream();
             }
-            int room = MAX_BODY_BYTES - buffer.size();
+            int room = maxBodyBytes - buffer.size();
             if (room > 0) {
                 buffer.write(chunk, 0, Math.min(n, room));
             }
@@ -94,7 +102,7 @@ public final class DebugBodies {
         public void emit(Log requestLog) {
             if (active && requestLog.isDebugEnabled()) {
                 line(requestLog, "debug_response_body",
-                        buffer == null ? new byte[0] : buffer.toByteArray(), totalBytes);
+                        buffer == null ? new byte[0] : buffer.toByteArray(), totalBytes, maxBodyBytes);
             }
         }
     }

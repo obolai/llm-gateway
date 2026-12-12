@@ -32,7 +32,8 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
                             Map<String, String> providerUrls,     // name → base URL, credentials stripped, sorted
                             EnforcementSettings enforcement,
                             String adminToken,                   // null = the admin routes answer 401 always
-                            boolean debugBodies) {
+                            boolean debugBodies,
+                            int debugBodyCapBytes) {
 
     public GatewayConfig {
         // Copied and sealed, in the order given: the loaded config is shared
@@ -84,11 +85,12 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
         KeyPolicySource authSource = authSource(env, failures);
         log.info("starting", "port", port);
         boolean debugBodies = debugBodies(env, log, failures);
+        int debugBodyCapBytes = debugBodyCapBytes(env, failures);
         ProviderSetup startup = providers(env, log, failures);
         ModelRegistry registry = registry(env, log, failures);
         return new GatewayConfig(port, authSource, registry, startup.configs(), startup.urls(),
                 enforcementSettings(env, failures), env(env, "LLM_ADMIN_TOKEN", null),
-                debugBodies);
+                debugBodies, debugBodyCapBytes);
     }
 
     /**
@@ -107,6 +109,26 @@ public record GatewayConfig(int port, KeyPolicySource authSource, ModelRegistry 
             log.warn("debug_bodies_enabled", "capBytes", DebugBodies.MAX_BODY_BYTES);
         }
         return enabled;
+    }
+
+    /**
+     * The body debugger's capture cap in bytes. Inspection traffic can far
+     * exceed the conservative default, so the bound is the operator's to
+     * raise deliberately; zero or negative or non-numeric is a startup
+     * failure like any other knob.
+     */
+    private static int debugBodyCapBytes(Map<String, String> env, StartupFailures failures) {
+        String value = env(env, "GATEWAY_DEBUG_BODY_CAP_BYTES", String.valueOf(DebugBodies.MAX_BODY_BYTES));
+        int parsed;
+        try {
+            parsed = Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            throw failures.fail("GATEWAY_DEBUG_BODY_CAP_BYTES '" + LogJson.echo(value) + "' is not a number");
+        }
+        if (parsed <= 0) {
+            throw failures.fail("GATEWAY_DEBUG_BODY_CAP_BYTES '" + parsed + "' must be positive");
+        }
+        return parsed;
     }
 
     private static int port(Map<String, String> env, StartupFailures failures) {
