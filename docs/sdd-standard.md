@@ -7,6 +7,50 @@ status: approved
 criticality: T2          # amending this document is permanently top-tier —
                          # it configures every gate the process has
 supersedes: none
+amendments:
+  - >-
+    0.6 — restructure for human readability and machine effectiveness
+    (2026-12-12): lifecycle map and glossary added; rules given stable
+    decimal IDs and one-line rationales; front-matter and PR-body shapes
+    become literal template blocks; section numbers, hard-rule numbering,
+    and every normative statement from 0.5 preserved. Roles are named by
+    function only — the approver, never a person. §2.1 now states the
+    falsifier's runnable axis — a falsifier is a named, runnable check, and
+    a spec whose falsifiers are all prose is a wish, not a spec. §2 opens
+    with the spec-anchored positioning (spec as source of truth, code
+    written against it and reviewed, not generated), and §2.3 adds the
+    independence requirement — a falsifier must be able to fail
+    independently of its author (§10.1–10.2). One citation grammar (`§5`
+    is a section, `§5.3` a rule). Hard rules show their IDs: an older
+    artifact's "hard rule 7" means §7.7. Render-script wiring in this
+    change: every projection carries the glossary (§9.2), and the script
+    renders rules-lean projections — rules with their one-line whys,
+    short statements, templates, and tables; the long narratives stay in
+    this source.
+  - >-
+    0.5 — retro harvest at the phase-5 merge (PR #12): one §8 row (retry
+    starvation at the second boundary); findings-are-claims appended to the
+    controller self-check; the unexercised-falsifier separation in §6; the
+    probe-before-pin line in §3; phase-5 calibration append; §2 implemented
+    stamping practiced (implemented-by carries the PR), landed specs stamped.
+  - >-
+    0.4 — retro harvest at the phase-4 merge (PR #5): three §8 rows (stateless
+    double, TTY display format, pipe exit status), one check strengthening
+    (rollout settle), two §10 calibration notes.
+  - >-
+    0.3 — workflow tailoring at the phase-4 merge (PR #5): intent comments
+    become optional and lose their line count (§7.2); a fix round is a
+    coherent change rather than a round per finding, and trivial findings are
+    disposed inline (§5); the comment-identifier check moves from backlog to
+    implemented (§9); each seat declares the model it runs on (§3, §5).
+  - >-
+    0.2 — retro harvest at the phase-3 merge (PR #2): five §8 registry rows
+    from execution-log rulings 3, 6, 7, 11.
+  - >-
+    0.1 — ported from genie-agent sdd-standard v0.3 (adapted: solo-team
+    provisions, llm-proxy defect-registry seeds, golden-bytes rule 7).
+    Pre-phase-3 artifacts (2026-10-27 spec, 2026-10-28 plans) are
+    grandfathered; this standard binds from the phase-3 spec forward.
 ```
 
 This standard defines how spec-driven development runs in this repository, so
@@ -400,42 +444,3 @@ repository earned.
   diff. *Why:* intent lives in one head; the artifact trail is what
   survives it, so the trail must be enough to reconstruct the decision
   without the author.
-
-## Amendments
-
-- 0.6 — restructure for human readability and machine effectiveness
-  (2026-12-12): lifecycle map and glossary added; rules given stable
-  decimal IDs and one-line rationales; front-matter and PR-body shapes
-  become literal template blocks; section numbers, hard-rule numbering,
-  and every normative statement from 0.5 preserved. Roles are named by
-  function only — the approver, never a person. §2.1 now states the
-  falsifier's runnable axis — a falsifier is a named, runnable check, and
-  a spec whose falsifiers are all prose is a wish, not a spec. §2 opens with
-  the spec-anchored positioning (spec as source of truth, code written against
-  it and reviewed, not generated),
-  and §2.3 adds the independence requirement — a falsifier must be able to
-  fail independently of its author (§10.1–10.2). One citation
-  grammar (`§5` is a section, `§5.3` a rule). Hard rules show their IDs: an older
-  artifact's "hard rule 7" means §7.7. Render-script wiring in this change:
-  every projection carries the glossary (§9.2), and the script renders
-  rules-lean projections — rules with their one-line whys, short statements,
-  templates, and tables; the long narratives stay in this source.
-- 0.5 — retro harvest at the phase-5 merge (PR #12): one §8 row (retry
-  starvation at the second boundary); findings-are-claims appended to the
-  controller self-check; the unexercised-falsifier separation in §6; the
-  probe-before-pin line in §3; phase-5 calibration append; §2 implemented
-  stamping practiced (implemented-by carries the PR), landed specs stamped.
-- 0.4 — retro harvest at the phase-4 merge (PR #5): three §8 rows (stateless
-  double, TTY display format, pipe exit status), one check strengthening
-  (rollout settle), two §10 calibration notes.
-- 0.3 — workflow tailoring at the phase-4 merge (PR #5): intent comments
-  become optional and lose their line count (§7.2); a fix round is a
-  coherent change rather than a round per finding, and trivial findings are
-  disposed inline (§5); the comment-identifier check moves from backlog to
-  implemented (§9); each seat declares the model it runs on (§3, §5).
-- 0.2 — retro harvest at the phase-3 merge (PR #2): five §8 registry rows
-  from execution-log rulings 3, 6, 7, 11.
-- 0.1 — ported from genie-agent sdd-standard v0.3 (adapted: solo-team
-  provisions, llm-proxy defect-registry seeds, golden-bytes rule 7).
-  Pre-phase-3 artifacts (2026-10-27 spec, 2026-10-28 plans) are
-  grandfathered; this standard binds from the phase-3 spec forward.
