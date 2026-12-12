@@ -178,8 +178,8 @@ public final class Log {
 
     /** A field value is a scalar, or one level of scalars; anything else cannot be a line. */
     private static void requireAllowed(String key, Object value) {
-        if (value == null || value instanceof String || value instanceof Number
-                || value instanceof Boolean) {
+        if (value == null || value instanceof String || value instanceof Verbatim
+                || value instanceof Number || value instanceof Boolean) {
             return;
         }
         if (value instanceof Map<?, ?> map) {

@@ -244,6 +244,7 @@ Gateway (env):
 | `BUDGET_ESTIMATE_MICROS` | `200000` | per-request reservation; must be at least 1 |
 | `LLM_ADMIN_TOKEN` | — | bearer token for `/admin/breakers` (same token as the admin API); unset ⇒ those routes always answer 401 |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `WARN`, `ERROR`; read once at startup |
+| `GATEWAY_DEBUG_BODIES` | `false` | strict `true`/`false`; when on, one startup WARN and per-request `debug_request_body` / `debug_response_body` lines (visible only when `LOG_LEVEL` admits DEBUG), each capped at 64 KiB; headers never logged |
 
 Admin (env): `LLM_ADMIN_PORT` (8081), `LLM_ADMIN_TOKEN` (required),
 `LLM_PG_URL` / `LLM_PG_USER` / `LLM_PG_PASSWORD` (required).
@@ -270,10 +271,15 @@ configured pod crashes instead of serving rejects.
   `listening`), one `request` line per request whatever happened, and explanatory
   lines (`attempt_failed`, `backoff`, `circuit_close`, `circuit_open`,
   `probe_result`, `usage_unparseable`) carrying the same `requestId`.
+- Opt-in body debugging: `GATEWAY_DEBUG_BODIES=true` (with `LOG_LEVEL=DEBUG`) logs
+  each served request's request and response body — the accumulated SSE frames for
+  a stream — capped at 64 KiB per body with a marker naming the full size; headers
+  are never logged.
 - Usage lives in the ledger, not the logs: a request id joins its `request` line to
   its ledger row via `GET /usage`.
-- Secrets never reach a log line: keys, headers and payload bytes are excluded by
-  design, and a build-time gate fails the build on any raw print.
+- Secrets never reach a log line: keys and headers are excluded by design, payload
+  bytes only behind `GATEWAY_DEBUG_BODIES` (capped at 64 KiB), and a build-time
+  gate fails the build on any raw print.
 
 ## Development
 

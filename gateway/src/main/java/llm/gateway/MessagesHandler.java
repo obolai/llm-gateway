@@ -7,6 +7,7 @@ import llm.contract.ModelRegistry;
 import llm.contract.PriceEntry;
 import llm.contract.UsageEvent;
 import llm.gateway.auth.KeyPolicySource;
+import llm.gateway.body.DebugBodies;
 import llm.gateway.body.RequestFacts;
 import llm.gateway.enforce.Enforcement;
 import llm.gateway.enforce.Money;
@@ -70,17 +71,28 @@ public final class MessagesHandler implements HttpHandler {
     private final Enforcement enforcement;
     private final Metrics metrics;
     private final Consumer<UsageEvent> usageSink;
+    private final DebugBodies debugBodies;
     private final Log log;
 
+    /** The default wiring: body debugging off, as the switch ships. */
     public MessagesHandler(KeyPolicySource authSource, ModelRegistry registry, Providers providers,
                            ProviderClient client, Breakers breakers, Metrics metrics,
                            Enforcement enforcement, Consumer<UsageEvent> usageSink, Log log) {
+        this(authSource, registry, providers, client, breakers, metrics, enforcement, usageSink,
+                new DebugBodies(false), log);
+    }
+
+    public MessagesHandler(KeyPolicySource authSource, ModelRegistry registry, Providers providers,
+                           ProviderClient client, Breakers breakers, Metrics metrics,
+                           Enforcement enforcement, Consumer<UsageEvent> usageSink,
+                           DebugBodies debugBodies, Log log) {
         this.admission = new RequestAdmission(authSource, registry, providers, breakers, enforcement);
         this.forwarder = new ProviderForwarder(client, breakers, metrics);
         this.registry = registry;
         this.enforcement = enforcement;
         this.metrics = metrics;
         this.usageSink = usageSink;
+        this.debugBodies = debugBodies;
         this.log = log;
     }
 
@@ -137,6 +149,10 @@ public final class MessagesHandler implements HttpHandler {
         RequestContext context = admitted.context();
         RequestFacts facts = admitted.facts();
         boolean stream = facts.stream();
+        // Logged before the first attempt, once per admitted request: the body
+        // as the client wrote it, and only through the request logger, so the
+        // line joins the request's own trace.
+        debugBodies.requestBody(requestLog, admitted.body());
         // The usage record's clock starts here, as it always has: time to first
         // byte and latency describe the provider, not the key lookup or the
         // client's upload.
@@ -161,7 +177,7 @@ public final class MessagesHandler implements HttpHandler {
             // here is what returns the provider connection to the pool —
             // otherwise it is orphaned until GC.
             try (InputStream in = outcome.result().body()) {
-                answer = deliver(exchange, in, outcome, context, stream, forwardStart);
+                answer = deliver(exchange, in, outcome, context, stream, forwardStart, requestLog);
             }
             // The usage is read only once the provider body is closed: a close
             // that fails leaves zeros metered, but what the copy measured stands.
@@ -200,7 +216,8 @@ public final class MessagesHandler implements HttpHandler {
      * metering; closing the provider body is the caller's.
      */
     private Copied deliver(HttpExchange exchange, InputStream in, ProviderForwarder.Served outcome,
-                           RequestContext context, boolean stream, long forwardStart) throws IOException {
+                           RequestContext context, boolean stream, long forwardStart, Log requestLog)
+            throws IOException {
         ProviderResult result = outcome.result();
         int status = result.status();
         exchange.getResponseHeaders().set("content-type",
@@ -223,7 +240,7 @@ public final class MessagesHandler implements HttpHandler {
         if (stream) {
             metrics.streamsActive(true);
         }
-        return copy(in, exchange, stream, forwardStart);
+        return copy(in, exchange, stream, forwardStart, requestLog);
     }
 
     /**
@@ -231,9 +248,11 @@ public final class MessagesHandler implements HttpHandler {
      * of what went by for usage. A copy that dies mid-stream is reported
      * rather than thrown: the caller still meters whatever the tee captured.
      */
-    private Copied copy(InputStream in, HttpExchange exchange, boolean stream, long forwardStart) {
+    private Copied copy(InputStream in, HttpExchange exchange, boolean stream, long forwardStart,
+                        Log requestLog) {
         SseTeeParser sseTee = new SseTeeParser();
         ByteArrayOutputStream fullBody = stream ? null : new ByteArrayOutputStream();
+        DebugBodies.Capture debugCapture = debugBodies.responseCapture();
         long ttftMs = -1;
         long responseBytes = 0;
         boolean completed = false;
@@ -252,6 +271,7 @@ public final class MessagesHandler implements HttpHandler {
                 } else {
                     fullBody.write(chunk, 0, n);
                 }
+                debugCapture.write(chunk, n);
                 responseBytes += n;
             }
             completed = true;
@@ -265,6 +285,9 @@ public final class MessagesHandler implements HttpHandler {
             if (stream) {
                 metrics.streamsActive(false);
             }
+            // Response completion: one debug line for whatever the copy kept,
+            // written here so a cut stream is logged exactly as a whole one is.
+            debugCapture.emit(requestLog);
         }
         return new Copied(sseTee, fullBody, ttftMs, responseBytes, completed, streamCut);
     }
