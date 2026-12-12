@@ -301,10 +301,14 @@ log every behavioural change amends.
 
 ## Roadmap
 
-- **Session affinity** — holding a session on the provider that served its
-  previous turn. The registry already fixes one home per model, so a healthy
-  session stays put; this earns its keep only once a model can be served by more
-  than one provider.
+- **Session affinity** — deliberately not built. Recovery flips every session
+  home at once; the accepted cost is one cold-cache first turn per session that
+  warmed on the failover provider. The ledger records which provider served each
+  turn and its time-to-first-byte, so the revival signal — post-recovery TTFT
+  regressions — is observable without building anything; if it appears,
+  per-session homes earn their own spec.
+- **Admin panel** — a read-only cost and usage view over the ledger;
+  `GET /usage` already serves the data.
 - **Broader provider set** — Kimi and others, each behind the same registry,
   price book and budget path.
 
