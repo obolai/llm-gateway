@@ -93,8 +93,8 @@ and a summary may not drift from it.
   implementer, reviewer, controller, approver. Every other term is defined
   in the rule that uses it.
 - **Citation forms:** `§5` is a section, `§5.3` a rule; spec decisions as
-  `D7@0.2`, registry rows by pattern name. Artifacts that describe the work
-  cite; shipped code never carries identifiers (§7.1, §7.8).
+  `D7@0.2`, registry rows by pattern name. The artifacts that describe the
+  work cite them.
 
 ## 1. The artifacts and what each one owes
 
