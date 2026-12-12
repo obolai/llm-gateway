@@ -91,15 +91,15 @@ skill sdd-plan sdd-plan \
   "3. Plan standard" "8. Defect-pattern registry"
 
 skill sdd-execute sdd-execute \
-  "Load for implementer, reviewer, and controller seats during execution — gates, dispositions, hard rules (SDD standard)" \
-  "5. Execution standard" "7. Hard rules"
+  "Load for implementer, reviewer, and controller seats during execution — gates, dispositions, hard rules, and the defect-pattern registry (SDD standard)" \
+  "5. Execution standard" "7. Hard rules" "8. Defect-pattern registry"
 
 skill sdd-pr sdd-pr \
   "Load when opening or reviewing a PR — the route body, risk cores with falsifiers, tier-routed approvals (SDD standard)" \
   "6. Pull request standard — the route" "4. Criticality tiers"
 
 skill sdd-retro sdd-retro \
-  "Load at merge — the harvest into the standard, calibration, escape analysis (SDD standard)" \
-  "10. Verification-stack integrity, retro, and versioning"
+  "Load at merge — the harvest into the standard and its registry, calibration, escape analysis (SDD standard)" \
+  "10. Verification-stack integrity, retro, and versioning" "8. Defect-pattern registry"
 
 echo "rendered 5 stage projections into .claude/skills/sdd-*/"

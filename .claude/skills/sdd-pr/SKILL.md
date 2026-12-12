@@ -35,7 +35,8 @@ Deficits:    declined findings + known-unknowns, volunteered with their disposit
   their own words before approving. If you cannot say what the change does,
   you have not reviewed it — you have stamped it. *Why:* the restatement is
   the cheapest test that understanding, not momentum, produced the approval.
-- **6.2 — Name every unexercised falsifier.** A pinned check that has never
+- **6.2 — Name every unexercised falsifier.** A falsifier is the check that
+  fails when a decision is wrong (§2.1); a pinned check that has never
   run (a smoke leg awaiting its first cluster run) is a claim, not a gate;
   the PR says so. *Why:* the approval must know exactly what the live gate
   still owes.
@@ -61,8 +62,9 @@ wrote it**: blast radius, reversibility, contract surface.
   realize which tree they were standing in.
 - **4.2 — Solo configuration.** One person fills every human seat. Agent
   seats produce the evidence; that person's approval is the governance
-  event — accepting accountability over that evidence. The restated-claim
-  floor on T2 stays exactly as written in §6.1. *Why:* evidence is not
+  event — accepting accountability over that evidence. On T2 the approver
+  restates the PR's claim in their own words before approving (§6.1).
+  *Why:* evidence is not
   accountability — a review stack can produce the first; only a human can
   accept the second.
 

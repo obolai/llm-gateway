@@ -76,8 +76,9 @@ wrote it**: blast radius, reversibility, contract surface.
   realize which tree they were standing in.
 - **4.2 — Solo configuration.** One person fills every human seat. Agent
   seats produce the evidence; that person's approval is the governance
-  event — accepting accountability over that evidence. The restated-claim
-  floor on T2 stays exactly as written in §6.1. *Why:* evidence is not
+  event — accepting accountability over that evidence. On T2 the approver
+  restates the PR's claim in their own words before approving (§6.1).
+  *Why:* evidence is not
   accountability — a review stack can produce the first; only a human can
   accept the second.
 

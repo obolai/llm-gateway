@@ -1,6 +1,6 @@
 ---
 name: sdd-retro
-description: Load at merge — the harvest into the standard, calibration, escape analysis (SDD standard)
+description: Load at merge — the harvest into the standard and its registry, calibration, escape analysis (SDD standard)
 ---
 
 ## Terms and citation forms
@@ -35,8 +35,8 @@ description: Load at merge — the harvest into the standard, calibration, escap
   five. Phase 5, same direction: the per-task seats blessed both blockers (a
   smoke leg grepping a sink a decision had removed; a NUL session id
   starving the ledger behind it) and the cross-cutting seat found both. The
-  finding's tier matters less
-  than whether the seat is the cross-cutting one. *Why:* the expensive
+  finding's criticality
+  tier matters less than whether the seat is the cross-cutting one. *Why:* the expensive
   misses were not oversights but rationalized trade-offs, and only a seat
   reading the whole branch can tell a trade-off from a blocker.
 - **10.5 — The harvest is the only way this standard grows.** At every
@@ -45,4 +45,30 @@ description: Load at merge — the harvest into the standard, calibration, escap
   document versions itself through its amendments log. *Why:* a process
   that never changes to match what it learned is not a process, just a
   habit — and a habit rots.
+
+
+## 8. Defect-pattern registry
+
+Each entry: the pattern and its check. New entries arrive only through the
+harvest (§10). The first four rows are generic; the rest are scars this
+repository earned.
+
+| Pattern | Check |
+|---|---|
+| Fixture authoring (snippets that cannot run as written) | Fixture smoke in pre-flight: every plan snippet parses/compiles or names its pattern-pointer |
+| Cross-task compile sequencing | Sequencing constraints section per task; a conflict-scan row for every shared signature |
+| Ripple-site enumeration | Pre-flight grep over tests pinning any default the plan changes |
+| Spec↔plan drift | Final review re-reads the spec's testing expectations against shipped tests, not the plan's paraphrase |
+| Migration version ordering (`V2` sorts after `V10`) | Migrations listing test pins lexicographic discovery order from the jar classpath |
+| Smoke asserts HTTP 200 but not observable end-state | `make smoke-lite` asserts real state (key usable stream + non-stream, then revoked), never bare status codes |
+| Mutation and its audit row can disagree | Admin mutation tests assert the audit row inside the same transaction as the mutation |
+| Two parses of one body read different occurrences of a duplicated field (auth walk vs. forward splice — authorize one model, serve another) | Boundary rejects duplicate depth-1 keys any two paths read independently; a test pins the duplicate body → 400, not first-wins |
+| Plan silently inverts a spec decision and a shipped test pins the contrary behavior — the suite stays green and testifies for the drift | Plan approval walks every decision row against the plan's task text (deviation = logged ruling or spec amendment, pre-dispatch); final review treats a contrary pin as a defect even while green |
+| Unit-heterogeneous magnitudes in one column (CNY + USD prices) silently corrupt downstream math | Every magnitude carries its unit in the schema; the codec rejects unitless values; aggregation is per-unit |
+| Environment probe selects an instance mid-rollout (terminating pod) → false red on every deploy | Smoke selects instances by lifecycle phase (Running, not terminating) after the pod set settles — every pod Ready, none terminating. `rollout status` returns before the old containers finish terminating, so readiness alone is not settled |
+| Strict end-state assertion placed where traffic sharing the environment can perturb it → chronic false reds that erode gate trust | Deterministic assertions live in the suite; the smoke version warn-and-continues and names its deterministic home |
+| Stateful collaborator behind a stateless double → the invariant under test is inexpressible and review passes green | A double for a stateful collaborator (Redis, Postgres) models the state its assertions read, or the test names what it cannot observe. Scripted-reply fakes cannot express a transition like "reserve, then deny, then correct" |
+| Assertion written against a CLI's interactive display format → the check can never pass | Assertions on CLI output run in the mode the pipeline uses (redis-cli captured output is non-TTY: use `--no-raw`, not the `(nil)` an interactive terminal prints) |
+| A pipeline's exit status is its last command's → `cmd \| tail` reports a failure as success | Any gate running a pipeline captures the real status (`set -o pipefail`, or a variable) rather than the last command's |
+| A retry loop's deterministic-failure enumeration stops at the first boundary it crossed (the codec) and misses the second (the database) — a value the store refuses retries identically forever at the queue head | For every defer/retry loop, enumerate deterministic refusals at both boundaries the data crosses — parse and store; both drop, never defer |
 
