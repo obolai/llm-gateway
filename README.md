@@ -245,6 +245,7 @@ Gateway (env):
 | `LLM_ADMIN_TOKEN` | — | bearer token for `/admin/breakers` (same token as the admin API); unset ⇒ those routes always answer 401 |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `WARN`, `ERROR`; read once at startup |
 | `GATEWAY_DEBUG_BODIES` | `false` | strict `true`/`false`; when on, one startup WARN and per-request `debug_request_body` / `debug_response_body` lines (visible only when `LOG_LEVEL` admits DEBUG), each capped at 64 KiB; headers never logged |
+| `GATEWAY_DEBUG_BODY_CAP_BYTES` | `65536` | per-body capture cap when `GATEWAY_DEBUG_BODIES` is on; raise it to inspect real (multi-MB) traffic |
 
 Admin (env): `LLM_ADMIN_PORT` (8081), `LLM_ADMIN_TOKEN` (required),
 `LLM_PG_URL` / `LLM_PG_USER` / `LLM_PG_PASSWORD` (required).

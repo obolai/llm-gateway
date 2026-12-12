@@ -45,7 +45,7 @@ export ANTHROPIC_MODEL=<logical model, e.g. glm-4.6 or alias>
 | D8 | Session affinity lives in the gateway: affinity key = session part of `metadata.user_id`, fallback = virtual key; Redis map `session → home provider`, 60min sliding TTL; failover **moves the home** | Cache entries live inside the provider that served them; random per-request bouncing = caching disabled; TTL expiry aligns with the 1h cache TTL (cold anyway); stickiness is a preference, never a pin | LB stickiness (Claude Code carries no cookies); hard pinning (blocks availability) |
 | D9 | Retry only before the first byte reaches the client: pre-stream connection errors / 429 / 5xx → jittered backoff honoring `Retry-After`, max 2 attempts, then failover. No retry once streaming began | A half-sent SSE stream cannot be replayed | Mid-stream retry (duplicated output, corrupted client state) |
 | D10 | Metering: tee-parsed usage (never buffered) → Redis Streams → consumer-group in control-plane → Postgres ledger; price book version stamped per event; the ledger is record, not enforcement — the gateway stamps the cost and settles its own pre-flight estimate, and rebuild-from-ledger is deferred — when to rebuild is a separate decision the metering spec leaves open | Async keeps metering off the hot path; the stream buys durability + replay; versioned prices give correct historical cost | Write ledger synchronously per request (hot-path latency + coupling); meter from provider dashboards (no identity join) |
-| D11 | Fail-closed on config: missing provider key ⇒ that provider is not routed to (a visible route decision, logged), never a silent fallback. Secrets only via K8s Secret/env; virtual keys stored SHA-256 hashed, shown once; every admin mutation writes an audit row; no payload logging (metadata only) — one sanctioned exception: `GATEWAY_DEBUG_BODIES=true` (default off, strict parse, one startup WARN) logs request and response bodies at DEBUG, capped at 64 KiB per body with a truncation marker naming the full size; headers never logged; 32MB body cap enforced before buffering | Ports genie repo rules 13 (security) to this service | Fail-open routing (silent behavior change under misconfig) |
+| D11 | Fail-closed on config: missing provider key ⇒ that provider is not routed to (a visible route decision, logged), never a silent fallback. Secrets only via K8s Secret/env; virtual keys stored SHA-256 hashed, shown once; every admin mutation writes an audit row; no payload logging (metadata only) — one sanctioned exception: `GATEWAY_DEBUG_BODIES=true` (default off, strict parse, one startup WARN) logs request and response bodies at DEBUG, capped per body at `GATEWAY_DEBUG_BODY_CAP_BYTES` (default 64 KiB, operator-raised for inspecting real traffic) with a truncation marker naming the full size; headers never logged; 32MB body cap enforced before buffering | Ports genie repo rules 13 (security) to this service | Fail-open routing (silent behavior change under misconfig) |
 | D12 | kind cluster, full sim: 2 gateway replicas, StatefulSet Postgres, Redis, kustomize base/overlay, Makefile workflow (`up/down/deploy/smoke-lite/test/db-forward`), NodePort north edge | Mirrors genie's deployment pattern; 2 replicas force the shared-state correctness questions (affinity, rate limits, budgets) to have real answers | docker compose (single process hides exactly those questions) |
 | D13 | v1 non-goals documented as plug-in points, not omissions: SSO/OIDC key issuance, TLS/WAF front door, Grafana dashboards, invoice reconciliation, multi-region | The PoC learns the request-path and metering substance; the edges are where production infra plugs in, and the spec marks the seams | Building them (scope); pretending they don't exist (unmarked seams) |
 
@@ -308,6 +308,12 @@ genie's k8s way, verbatim pattern:
   bump the YAML.
 
 ## Amendments
+
+- 2026-12-12 — D11's debug-bodies exception: the capture cap becomes
+  `GATEWAY_DEBUG_BODY_CAP_BYTES` (default 64 KiB, positive-integer strict
+  parse) — real Claude Code requests run 1–1.8 MB and the owner wants
+  full-fidelity copies for review. Ruling: Jay, "I want the real one that
+  has the cache control in it".
 
 - 2026-12-08 — Build order: former phases 5 and 6 swapped; metering pipeline
   now precedes session affinity. Ruling (Jay, phase-4 spec walkthrough): cost
