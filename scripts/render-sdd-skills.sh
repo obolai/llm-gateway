@@ -2,6 +2,9 @@
 # Renders the SDD standard's stage projections (.claude/skills/sdd-*/SKILL.md) from
 # docs/sdd-standard.md — the single source of truth. Never hand-edit a projection:
 # edit the standard, re-run this, commit both.
+# Every projection carries the glossary, then renders its sections rules-lean:
+# rule bullets with their why lines, short statements, literal templates, and
+# tables. The long narratives stay in the standard; a seat loads what it acts on.
 # Guard: a clean regeneration must produce no diff (stale projections fail the check).
 set -euo pipefail
 
@@ -20,7 +23,44 @@ section() {
   ' "$STANDARD"
 }
 
-# skill <dir> <name> <description> <heading-prefix>...
+# lean — keeps the machine layer of a section: rule bullets (with their
+# continuation and why lines), fenced template blocks, tables, and short
+# statements of three lines or fewer. Longer narrative paragraphs are dropped.
+# Repeated blank lines collapse to one.
+lean() {
+  awk '
+    function flush_prose() {
+      if (pcount > 0 && pcount <= 3) {
+        for (i = 1; i <= pcount; i++) print prose[i]
+        lastblank = 0
+      }
+      pcount = 0
+    }
+    {
+      if (infence) {
+        print
+        if ($0 ~ /^```/) { infence = 0; lastblank = 0 }
+        else lastblank = ($0 ~ /^[[:space:]]*$/)
+        next
+      }
+      if ($0 ~ /^```/)        { flush_prose(); infence = 1; inbullet = 0; print; lastblank = 0; next }
+      if ($0 ~ /^\|/)         { flush_prose(); inbullet = 0; print; lastblank = 0; next }
+      if ($0 ~ /^- \*\*[0-9]/) { flush_prose(); inbullet = 1; print; lastblank = 0; next }
+      if (inbullet && $0 ~ /^[[:space:]]+[^[:space:]]/) { print; lastblank = 0; next }
+      if ($0 ~ /^[[:space:]]*$/) {
+        inbullet = 0
+        flush_prose()
+        if (!lastblank) { print; lastblank = 1 }
+        next
+      }
+      inbullet = 0
+      prose[++pcount] = $0
+    }
+    END { flush_prose() }
+  '
+}
+
+# skill <dir> <name> <description> <heading>...
 skill() {
   local dir="$1" name="$2" desc="$3"; shift 3
   local out="$SKILLS_DIR/$dir/SKILL.md"
@@ -30,9 +70,13 @@ skill() {
     echo "name: $name"
     echo "description: $desc"
     echo "---"
+    echo
+    echo "## Glossary"
+    section "Glossary"
     for heading in "$@"; do
-      section "$heading"
       echo
+      echo "## $heading"
+      section "$heading" | lean
     done
   } > "$out"
 }
