@@ -48,13 +48,16 @@ class GatewayAuthTest {
         // the test rather than pass.
         Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
                 Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
+        Breakers breakers = new Breakers(Clock.systemUTC());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies,
                 Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm",
                         fake.baseUri().resolve("/v1/messages"), "provider-key")),
-                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()),
+                new AnthropicProviderClient(), breakers,
                 metrics, neverAsked, event -> { }, LogCapture.silent()),
-                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
+                metrics);
     }
 
     private HttpResponse<String> post(String token, String model) throws Exception {

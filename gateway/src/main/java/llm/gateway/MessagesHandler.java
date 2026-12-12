@@ -87,7 +87,7 @@ public final class MessagesHandler implements HttpHandler {
                            Enforcement enforcement, Consumer<UsageEvent> usageSink,
                            DebugBodies debugBodies, Log log) {
         this.admission = new RequestAdmission(authSource, registry, providers, breakers, enforcement);
-        this.forwarder = new ProviderForwarder(client, breakers);
+        this.forwarder = new ProviderForwarder(client, breakers, metrics);
         this.registry = registry;
         this.enforcement = enforcement;
         this.metrics = metrics;

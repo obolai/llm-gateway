@@ -13,14 +13,15 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The planner turns (registry, configured providers, breaker states) into an
- * ordered hop list: home first with its failover pair behind it, an open home
- * circuit promoting the pair to the only hop, and no usable provider at all
- * being a refusal — never a hopeful forward.
+ * ordered hop list: home first with its failover pair behind it, an open or
+ * backed-off home promoting the pair to the only hop, and no usable provider
+ * at all being a refusal — never a hopeful forward.
  */
 class RoutePlannerTest {
 
@@ -69,6 +70,63 @@ class RoutePlannerTest {
         assertEquals(1, attempts.size(), "no waiting in front of a provider we believe is down");
         assertEquals("deepseek", attempts.get(0).provider());
         assertEquals("failover", attempts.get(0).routeReason());
+    }
+
+    @Test
+    void backedOffHomePromotesTheFailoverPairToTheOnlyAttempt() {
+        // A provider parked in the rate-limit backoff is as unreachable as an
+        // open circuit, and the plan must say so with the same shape: dialing
+        // into a known 429 spends the request's latency waiting to be told no.
+        Breakers breakers = new Breakers(clock);
+        breakers.forProvider("glm").recordFailure(CircuitBreaker.TOO_MANY_REQUESTS);
+        RoutePlanner planner = new RoutePlanner(testRegistry(),
+                new Providers(Map.of("glm", config("glm"), "deepseek", config("deepseek"))),
+                breakers);
+
+        List<RouteAttempt> attempts = planner.plan("glm-5.3");
+
+        assertEquals(1, attempts.size());
+        assertEquals("deepseek", attempts.get(0).provider());
+        assertEquals("failover", attempts.get(0).routeReason());
+    }
+
+    @Test
+    void backoffWithNoFailoverPairStillRoutesHome() {
+        // The backoff is the same preference, never a pin: with nowhere to
+        // fail over, a rate-limited home still serves — refusing would turn a
+        // provider that answers 429 into a user-visible outage.
+        Breakers breakers = new Breakers(clock);
+        breakers.forProvider("glm").recordFailure(CircuitBreaker.TOO_MANY_REQUESTS);
+        RoutePlanner planner = new RoutePlanner(registryWithNoFailoverForGlm(),
+                new Providers(Map.of("glm", config("glm"))), breakers);
+
+        List<RouteAttempt> attempts = planner.plan("glm-solo");
+
+        assertEquals(1, attempts.size());
+        assertEquals("glm", attempts.get(0).provider());
+        assertEquals("home", attempts.get(0).routeReason());
+    }
+
+    @Test
+    void freshBreakersPlansHomeFirstWhileAnotherInstanceIsParked() {
+        // Breaker memory lives in process: a restart forgets a backoff
+        // wholesale, so the first request after one plans the home first and
+        // pays at most a probe — a still-parked neighbor instance with the
+        // same frozen clock changes nothing about that.
+        Breakers beforeRestart = new Breakers(clock);
+        beforeRestart.forProvider("glm").recordFailure(CircuitBreaker.TOO_MANY_REQUESTS);
+        assertFalse(beforeRestart.forProvider("glm").allows(), "the parked premise must hold");
+        RoutePlanner restarted = new RoutePlanner(testRegistry(),
+                new Providers(Map.of("glm", config("glm"), "deepseek", config("deepseek"))),
+                new Breakers(clock));
+
+        List<RouteAttempt> attempts = restarted.plan("glm-5.3");
+
+        assertEquals(2, attempts.size());
+        assertEquals("glm", attempts.get(0).provider());
+        assertEquals("home", attempts.get(0).routeReason());
+        assertEquals("deepseek", attempts.get(1).provider());
+        assertEquals("failover", attempts.get(1).routeReason());
     }
 
     @Test

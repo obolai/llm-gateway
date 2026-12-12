@@ -56,13 +56,15 @@ class GatewayGoldenBytesTest {
         ProviderConfig config = new ProviderConfig("glm",
                 fake.baseUri().resolve("/v1/messages"), "provider-key");
         Metrics metrics = new Metrics();
+        Breakers breakers = new Breakers(Clock.systemUTC());
         gateway = new HttpGatewayServer(0,
                 new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), Fixtures.registry(),
                         Fixtures.providers(config), new AnthropicProviderClient(),
-                        new Breakers(Clock.systemUTC()), metrics, enforcement(metrics),
+                        breakers, metrics, enforcement(metrics),
                         event -> { }, LogCapture.silent()),
                 new ModelsHandler(new StaticKeyPolicySource(STATIC_KEY),
                         Fixtures.registry(), LogCapture.silent()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
                 metrics);
     }
 
@@ -70,13 +72,15 @@ class GatewayGoldenBytesTest {
     private void bootGatewayWithoutProviders(FakeProvider fake) throws IOException {
         provider = fake;
         Metrics metrics = new Metrics();
+        Breakers breakers = new Breakers(Clock.systemUTC());
         gateway = new HttpGatewayServer(0,
                 new MessagesHandler(new StaticKeyPolicySource(STATIC_KEY), Fixtures.registry(),
                         Fixtures.providers(), new AnthropicProviderClient(),
-                        new Breakers(Clock.systemUTC()), metrics, enforcement(metrics),
+                        breakers, metrics, enforcement(metrics),
                         event -> { }, LogCapture.silent()),
                 new ModelsHandler(new StaticKeyPolicySource(STATIC_KEY),
                         Fixtures.registry(), LogCapture.silent()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
                 metrics);
     }
 

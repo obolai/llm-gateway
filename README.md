@@ -58,8 +58,14 @@ budget, and a requests-per-minute limit. Every admin mutation writes an audit ro
 for to a provider, that provider's wire model id, a failover pair, and prices.
 Claude-family aliases keep Claude-protocol clients working unmodified. When the
 home provider fails, the request retries on its failover pair with the model
-re-spliced; a circuit breaker opens after five consecutive failures and probes to
-close after about thirty seconds.
+re-spliced; a circuit breaker opens after five consecutive failures. Recovery is
+deliberate: one probe request is admitted per thirty-second window, and three
+consecutive successful probes within ten minutes close the circuit again. A 429
+parks the provider in an escalating backoff instead — 30 s → 2 m → 10 m → a
+steady 30 m — because limits heal on their own schedule, not in thirty seconds.
+`GET /admin/breakers` reports every provider's live breaker state on one replica
+(breaker state is per replica); `POST /admin/breakers/{provider}/reset` clears
+one provider's breaker so the next request probes immediately.
 
 **Rate limits and budgets.** A sliding sixty-second window per key, a daily cap per
 key, and a monthly cap per team, all enforced atomically in Redis before anything
@@ -167,14 +173,14 @@ static-key bootstrap mode and revocation behaviour, is in
 | `glm-4.7`, `glm-4.6` | GLM | same id | retried on DeepSeek `deepseek-v4-pro` |
 | `deepseek-v4-pro` | DeepSeek | same id | retried on GLM `glm-5.3` |
 | `deepseek-flash` | DeepSeek | same id | retried on GLM `glm-5.3-flash` |
-| `minimax-m4` | MiniMax | `MiniMax-M4` | none — manual selection |
-| `minimax-m3.1-flash` | MiniMax | `MiniMax-M3.1-Flash` | none — manual selection |
+| `minimax-m4` | MiniMax | `MiniMax-M4` | retried on DeepSeek `deepseek-v4-pro` |
+| `minimax-m3.1-flash` | MiniMax | `MiniMax-M3.1-Flash` | retried on DeepSeek `deepseek-flash` |
 | `claude-opus-4-7` | GLM | `glm-5.4` | retried on DeepSeek `deepseek-v4-pro` |
 | `claude-sonnet-4-6` | GLM | `glm-5.3` | retried on DeepSeek `deepseek-v4-pro` |
 
-MiniMax carries no failover pair in either direction: its models require adaptive
-thinking and reject a request that disables it, which would turn an automatic
-failover into a client-visible error. Pick it deliberately.
+Failover into MiniMax stays manual: its models require adaptive thinking and
+reject a request that disables it, so an automatic GLM→MiniMax move could turn
+a working request into a client-visible error.
 
 A request line records both names plus why it routed:
 
@@ -236,6 +242,7 @@ Gateway (env):
 | `REDIS_POOL_SIZE` / `REDIS_READ_TIMEOUT_MS` | `8` / `2000` | |
 | `USAGE_PUBLISH_ACQUIRE_TIMEOUT_MS` | `100` | how long a usage-event publish waits for a pooled Redis connection before dropping the event; `0` = one immediate attempt |
 | `BUDGET_ESTIMATE_MICROS` | `200000` | per-request reservation; must be at least 1 |
+| `LLM_ADMIN_TOKEN` | — | bearer token for `/admin/breakers` (same token as the admin API); unset ⇒ those routes always answer 401 |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `WARN`, `ERROR`; read once at startup |
 | `GATEWAY_DEBUG_BODIES` | `false` | strict `true`/`false`; when on, one startup WARN and per-request `debug_request_body` / `debug_response_body` lines (visible only when `LOG_LEVEL` admits DEBUG), each capped at 64 KiB; headers never logged |
 
@@ -258,11 +265,12 @@ configured pod crashes instead of serving rejects.
 | `gateway_enforcement_degraded_total` | counter | rate checks that failed open |
 | `gateway_budget_soft_alerts_total` | counter | requests at or above 80% of a cap |
 | `gateway_budget_adjust_failures_total` | counter | corrections that could not be applied |
+| `gateway_breaker_transitions_total` | counter | circuit-breaker state changes, by `provider` and `state` (`open`, `half-open`, `closed`, `backoff`) |
 
 - **stderr** — one JSON object per line: lifecycle (`starting`, `registry_loaded`,
   `listening`), one `request` line per request whatever happened, and explanatory
-  lines (`attempt_failed`, `circuit_open`, `usage_unparseable`) carrying the same
-  `requestId`.
+  lines (`attempt_failed`, `backoff`, `circuit_close`, `circuit_open`,
+  `probe_result`, `usage_unparseable`) carrying the same `requestId`.
 - Opt-in body debugging: `GATEWAY_DEBUG_BODIES=true` (with `LOG_LEVEL=DEBUG`) logs
   each served request's request and response body — the accumulated SSE frames for
   a stream — capped at 64 KiB per body with a marker naming the full size; headers

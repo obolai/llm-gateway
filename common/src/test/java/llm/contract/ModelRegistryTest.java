@@ -49,7 +49,7 @@ class ModelRegistryTest {
 
         // The version names the book that priced every row; it is what a
         // ledger row carries, so the shipped file's version is pinned exactly.
-        assertEquals("2026-12-10.1", registry.version());
+        assertEquals("2026-12-11.1", registry.version());
         assertTrue(registry.models().size() >= 9, "expected the full fleet, got " + registry.models().size());
         // Every failover target exists (parse already enforces this; the
         // pairing itself is the pin: tiers match across providers).
@@ -58,6 +58,11 @@ class ModelRegistryTest {
         assertEquals("deepseek-flash", registry.resolve("glm-5.3-flash").orElseThrow().failover());
         assertEquals("glm-5.3", registry.resolve("deepseek-v4-pro").orElseThrow().failover());
         assertEquals("glm-5.3-flash", registry.resolve("deepseek-flash").orElseThrow().failover());
+        // MiniMax homes fail over to DeepSeek (the thinking-enabled body was
+        // live-probed through the deployed gateway, 2026-12-11); the reverse
+        // direction stays manual — the registry comment block carries why.
+        assertEquals("deepseek-v4-pro", registry.resolve("minimax-m4").orElseThrow().failover());
+        assertEquals("deepseek-flash", registry.resolve("minimax-m3.1-flash").orElseThrow().failover());
         // Aliases route to the GLM tier matching their class — aligned with
         // the owner's dispatch env (opus → glm-5.4, sonnet → glm-5.3).
         assertEquals("glm-5.4", registry.resolve("claude-opus-4-7").orElseThrow().modelId());

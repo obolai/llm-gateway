@@ -23,6 +23,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -151,6 +152,28 @@ class GatewayConfigTest {
         GatewayConfig config = GatewayConfig.load(env, logger(), failures());
         assertTrue(config.authSource() instanceof StaticKeyPolicySource, "static mode");
         assertTrue(exits.isEmpty(), exits::toString);
+    }
+
+    @Test
+    void theAdminTokenIsOptionalAndCarriedWhenSet() {
+        // Absent, the admin breaker routes answer 401 always and the gateway
+        // serves traffic as before; set, the token they answer to. A blank
+        // value counts as unset.
+        Map<String, String> base = env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString());
+        assertNull(GatewayConfig.load(base, logger(), failures()).adminToken());
+        assertEquals("admin-secret", GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString(),
+                "LLM_ADMIN_TOKEN", "admin-secret"), logger(), failures()).adminToken());
+        assertNull(GatewayConfig.load(env(
+                "LLM_AUTH_MODE", "static",
+                "GLM_API_KEY", "sk-glm-test",
+                "REGISTRY_PATH", REGISTRY.toString(),
+                "LLM_ADMIN_TOKEN", "   "), logger(), failures()).adminToken());
     }
 
     @Test

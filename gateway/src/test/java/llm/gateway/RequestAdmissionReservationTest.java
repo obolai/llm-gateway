@@ -80,14 +80,17 @@ class RequestAdmissionReservationTest {
         provider = FakeProvider.startJson(200, USAGE);
         metrics = new Metrics();
         redis = new StatefulRedisClient();
+        Breakers breakers = new Breakers(Clock.systemUTC());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm",
                         provider.baseUri().resolve("/v1/messages"), "k1")),
-                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
+                new AnthropicProviderClient(), breakers, metrics,
                 new Enforcement(redis, CLOCK, new EnforcementConfig(ESTIMATE_MICROS), metrics,
                         LogCapture.silent()),
                 events::add, LogCapture.silent()),
-                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
+                metrics);
     }
 
     private HttpResponse<byte[]> post(String model) throws Exception {

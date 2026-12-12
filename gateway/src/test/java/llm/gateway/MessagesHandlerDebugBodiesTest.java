@@ -66,12 +66,15 @@ class MessagesHandlerDebugBodiesTest {
         // call finds no scripted reply and fails the test rather than pass.
         Enforcement neverAsked = new Enforcement(new FakeRedisClient(List.of(), Set.of()),
                 Clock.systemUTC(), new EnforcementConfig(200_000), metrics, LogCapture.silent());
+        Breakers breakers = new Breakers(Clock.systemUTC());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm", provider.baseUri().resolve("/v1/messages"),
                         providerKey)),
-                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
+                new AnthropicProviderClient(), breakers, metrics,
                 neverAsked, event -> { }, debug, logs.log()),
-                new ModelsHandler(policies, Fixtures.registry(), logs.log()), metrics);
+                new ModelsHandler(policies, Fixtures.registry(), logs.log()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
+                metrics);
     }
 
     private HttpResponse<byte[]> post(String bodyJson) throws Exception {

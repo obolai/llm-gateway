@@ -71,14 +71,17 @@ class GatewayEnforcementTest {
         provider = FakeProvider.startJson(200, "{\"usage\":{\"input_tokens\":33,\"output_tokens\":12}}");
         metrics = new Metrics();
         redis = redisClient;
+        Breakers breakers = new Breakers(Clock.systemUTC());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, Fixtures.registry(),
                 Fixtures.providers(new ProviderConfig("glm",
                         provider.baseUri().resolve("/v1/messages"), "provider-key")),
-                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
+                new AnthropicProviderClient(), breakers, metrics,
                 new Enforcement(redisClient, Clock.systemUTC(),
                         new EnforcementConfig(ESTIMATE_MICROS), metrics, LogCapture.silent()),
                 events::add, LogCapture.silent()),
-                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()), metrics);
+                new ModelsHandler(policies, Fixtures.registry(), LogCapture.silent()),
+                new AdminBreakersHandler(breakers, Fixtures.registry(), null, LogCapture.silent()),
+                metrics);
     }
 
     private HttpResponse<byte[]> post() throws Exception {

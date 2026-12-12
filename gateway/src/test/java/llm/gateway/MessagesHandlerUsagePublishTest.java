@@ -79,14 +79,16 @@ class MessagesHandlerUsagePublishTest {
         glm = FakeProvider.startJson(200, USAGE);
         redis = redisClient;
         metrics = new Metrics();
+        Breakers breakers = new Breakers(Clock.systemUTC());
         UsagePublisher publisher = new UsagePublisher(redis, Duration.ofMillis(100),
                 UsageJson::serialize, metrics, logs.log());
         gateway = new HttpGatewayServer(0, new MessagesHandler(policies, registry,
                 Fixtures.providers(new ProviderConfig("glm", glm.baseUri().resolve("/v1/messages"), "k1")),
-                new AnthropicProviderClient(), new Breakers(Clock.systemUTC()), metrics,
+                new AnthropicProviderClient(), breakers, metrics,
                 new Enforcement(redis, CLOCK, new EnforcementConfig(ESTIMATE_MICROS), metrics, logs.log()),
                 publisher::publish, logs.log()),
-                new ModelsHandler(policies, registry, logs.log()), metrics);
+                new ModelsHandler(policies, registry, logs.log()),
+                new AdminBreakersHandler(breakers, registry, null, LogCapture.silent()), metrics);
     }
 
     private HttpResponse<byte[]> post() throws Exception {
