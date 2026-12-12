@@ -43,7 +43,11 @@ spec:
             - name: REDIS_PORT
               value: "6379"
             - name: LOG_LEVEL
-              value: "INFO"
+              value: "DEBUG"
+            - name: GATEWAY_DEBUG_BODIES
+              value: "true"
+            - name: GATEWAY_DEBUG_BODY_CAP_BYTES
+              value: "4194304"
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
             initialDelaySeconds: 3
