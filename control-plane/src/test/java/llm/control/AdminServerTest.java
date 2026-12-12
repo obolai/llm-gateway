@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AdminServerTest {
 
     private static final String TOKEN = "admin-test-token";
+    private static final String SHELL_MARK = "<!doctype html><html id=\"llm-panel-shell\"></html>";
     private static final Database DB = TestPg.database();
     private static AdminServer server;
     private static String base;
@@ -42,7 +43,8 @@ class AdminServerTest {
         new Migrations(DB).run();
         server = new AdminServer(0, TOKEN,
                 new TeamRepository(DB), new KeyRepository(DB), new AuditRepository(DB),
-                new UsageRepository(DB), LogCapture.silent());
+                new UsageRepository(DB), LogCapture.silent(),
+                SHELL_MARK.getBytes(StandardCharsets.UTF_8));
         base = server.baseUrl();
     }
 
@@ -214,6 +216,71 @@ class AdminServerTest {
         HttpResponse<String> badDay = call("GET", "/usage?day=not-a-date", null, true);
         assertEquals(400, badDay.statusCode());
         assertTrue(badDay.body().contains("\"hint\""), badDay.body());
+    }
+
+    @Test
+    void panelShellServesUnauthenticatedWithNoStoreHeaders() throws Exception {
+        HttpResponse<String> shell = call("GET", "/", null, false);
+        assertEquals(200, shell.statusCode());
+        assertEquals("text/html; charset=utf-8",
+                shell.headers().firstValue("content-type").orElse(null));
+        assertEquals("no-store",
+                shell.headers().firstValue("cache-control").orElse(null));
+        assertEquals(SHELL_MARK, shell.body());
+    }
+
+    @Test
+    void breakdownRouteRequiresTheAdminBearerToken() throws Exception {
+        assertEquals(401, call("GET", "/usage/breakdown", null, false).statusCode());
+        assertEquals(401, call("GET", "/usage/breakdown", null,
+                "Bearer wrong-token").statusCode());
+    }
+
+    @Test
+    void breakdownReturnsGroupedSumsForSeededTraffic() throws Exception {
+        String team = "breakdown-" + System.nanoTime();
+        long teamId = Long.parseLong(call("POST", "/teams",
+                "{\"name\":\"" + team + "\",\"monthlyBudgetCents\":0}", true)
+                .body().replaceAll(".*\"teamId\":(\\d+).*", "$1"));
+        long keyId = Long.parseLong(call("POST", "/keys",
+                "{\"team\":\"" + team + "\",\"models\":[\"glm-4.6\"],\"dailyBudgetCents\":0,\"rpmLimit\":0}", true)
+                .body().replaceAll(".*\"keyId\":(\\d+).*", "$1"));
+        try {
+            insertUsageRow(keyId, teamId, 100L, "2026-10-27T12:00:00Z", "req-admin-bkdn-a");
+            insertUsageRow(keyId, teamId, null, "2026-10-27T13:00:00Z", "req-admin-bkdn-b");
+
+            JsonNode whole = AdminJson.MAPPER.readTree(
+                    call("GET", "/usage/breakdown?team=" + team, null, true).body());
+            assertEquals(2, whole.size(), whole.toString());
+            JsonNode byModel = whole.path("by_model");
+            assertEquals(1, byModel.size());
+            assertEquals("glm-4.6", byModel.get(0).path("logical_model").asText());
+            assertEquals("glm", byModel.get(0).path("provider").asText());
+            assertEquals(100, byModel.get(0).path("cost_micros_sum").asLong());
+            assertEquals(1, byModel.get(0).path("priced_rows").asLong());
+            assertEquals(1, byModel.get(0).path("unpriced_rows").asLong());
+            JsonNode byDay = whole.path("by_day");
+            assertEquals(1, byDay.size());
+            assertEquals("2026-10-27", byDay.get(0).path("day").asText());
+
+            // The window composes exactly like /usage: a missed day is empty,
+            // a malformed day is a 400 envelope, not a 500.
+            assertTrue(call("GET", "/usage/breakdown?team=" + team + "&day=2026-10-26",
+                    null, true).body().contains("\"by_model\":[]"));
+            HttpResponse<String> badDay = call("GET", "/usage/breakdown?day=not-a-date", null, true);
+            assertEquals(400, badDay.statusCode());
+            assertTrue(badDay.body().contains("\"hint\""), badDay.body());
+        } finally {
+            deleteUsageRows("req-admin-bkdn-");
+        }
+    }
+
+    @Test
+    void unknownRouteHintNamesBreakdownAndPanel() throws Exception {
+        HttpResponse<String> notFound = call("GET", "/nope", null, true);
+        assertEquals(404, notFound.statusCode());
+        assertTrue(notFound.body().contains("GET /usage/breakdown"), notFound.body());
+        assertTrue(notFound.body().contains("GET / (panel)"), notFound.body());
     }
 
     @Test

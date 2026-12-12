@@ -30,11 +30,17 @@ public final class AdminMain {
         } catch (RuntimeException e) {
             throw failures.fail("schema migrations failed", e);
         }
+        byte[] panelShell;
+        try {
+            panelShell = PanelAsset.load();
+        } catch (IOException e) {
+            throw failures.fail("panel asset missing from classpath: panel/index.html", e);
+        }
         AdminServer server;
         try {
             server = new AdminServer(config.port(), config.adminToken(),
                     new TeamRepository(db), new KeyRepository(db), new AuditRepository(db),
-                    new UsageRepository(db), log);
+                    new UsageRepository(db), log, panelShell);
         } catch (IOException e) {
             throw failures.fail("cannot bind port " + config.port(), e);
         }
