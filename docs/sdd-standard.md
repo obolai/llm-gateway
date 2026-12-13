@@ -27,9 +27,9 @@ amendments:
     and the unprobed exit. §4.2, §10.2, and §11 are reworded
     configuration-neutral — approval is the governance event whoever the
     approver is; solo becomes the one-person case, and the standard binds
-    team configurations too. §6 fixes each field's inner shape (bullet
-    micro-formats, numbered route stops, one-line claim guidance) and
-    gains rule 6.3: multi-item fields are lists, never paragraphs. Hard rules show their IDs: an older
+    team configurations too. §6's multi-item fields render one
+    bullet per item, and it gains rule 6.3: multi-item fields are lists,
+    never paragraphs. Hard rules show their IDs: an older
     artifact's "hard rule 7" means §7.7. Render-script wiring in this
     change: every projection opens with the shared terms and citation
     forms (§9.2), and the script renders rules-lean projections — rules
@@ -284,20 +284,15 @@ The PR body's shape, exactly:
 
 ```markdown
 Tier:        <tier> — <why it lands there>
-Claim:       one sentence in plain words; if the change resists one sentence,
-             split the PR, not the sentence
-Risk cores:  2-3 cores; everything else is mechanical. One bullet per core,
-             each in this shape:
+Claim:       one sentence in plain words
+Risk cores:  2-3 cores, one bullet each — everything else is mechanical:
                <file> — <why it is the blast radius> — <the falsifying test>
-Already      one bullet per gate or seat, each in this shape:
-verified:      <gate, suite, or seat> — <what it proved>
-             never-yet-run falsifiers get their own bullets, named
-Route:       a numbered list, one stop per line:
-               <n>. <file or artifact> — <what to look for there>
-             test intents first — they encode the design
+Already      one bullet per gate or seat: what ran, and what it proved;
+verified:     never-yet-run falsifiers named on their own bullets
+Route:       numbered list, one stop per line — where to read and what to
+             look for; test intents first (they encode the design)
 Decisions:   one bullet each → spec@version (link)
-Deficits:    one bullet per item, each in this shape:
-               <declined finding or known-unknown> — <its disposition>
+Deficits:    one bullet each — the finding or known-unknown, and its disposition
 ```
 
 - **6.1 — The claim is the floor.** On T2 the approver restates it in
@@ -311,10 +306,10 @@ Deficits:    one bullet per item, each in this shape:
   still owes.
 - **6.3 — Multi-item fields are lists, never paragraphs.** Risk cores,
   verified gates, route stops, decisions, and deficits render one bullet
-  each, in the micro-shape the template shows; the claim stays one
-  sentence. Prose inside a multi-item field is a defect in the route.
-  *Why:* the approver scans the body against a clock — a paragraph hides
-  its items the same way prose hides decisions a table would show.
+  per item; the claim stays one sentence. Prose inside a multi-item field
+  is a defect in the route. *Why:* the approver scans the body against a
+  clock — a paragraph hides its items the same way prose hides decisions
+  a table would show.
 
 ## 7. Hard rules
 
