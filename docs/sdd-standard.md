@@ -10,43 +10,19 @@ criticality: T2          # amending this document is permanently top-tier —
 supersedes: none
 amendments:
   - >-
-    0.6 — restructure for human readability and machine effectiveness
-    (2026-12-12): lifecycle map added; rules given stable decimal IDs and
-    one-line rationales; front-matter and PR-body shapes become literal
-    template blocks; terms defined in the rule that uses them, behind a
-    short shared opening for the terms every stage uses and the citation
-    forms; section numbers, hard-rule numbering,
-    and every normative statement from 0.5 preserved. Roles are named by
-    function only — the approver, never a person. §2.1 now states the
-    falsifier's runnable axis — a falsifier is a named, runnable check, and
-    a spec whose falsifiers are all prose is a wish, not a spec. §2 opens
-    with the spec-anchored positioning (spec as source of truth, code
-    written against it and reviewed, not generated), and §2.3 adds the
-    independence requirement — a falsifier must be able to fail
-    independently of its author (§10.1–10.2). One citation grammar (`§5`
-    is a section, `§5.3` a rule). §3.3 names the probe's sanctioned forms
-    and the unprobed exit. §4.2, §10.2, and §11 are reworded
-    configuration-neutral — approval is the governance event whoever the
-    approver is; solo becomes the one-person case, and the standard binds
-    team configurations too. §6's multi-item fields render one
-    bullet per item, and it gains rule 6.3: multi-item fields are lists,
-    never paragraphs. §8's table moved to a versioned registry document
-    of its own (docs/defect-registry.md, rule 8.1) holding only earned
-    rows — the four generic seeded rows dissolved into the rules, where
-    three already lived (§7.3, §7.5, §5.5; the conflict-scan clause lands
-    in §3.1); the standard is repo-portable process, and §10 follows suit:
-    10.3 says mainline, 10.4 keeps the lesson and drops the phase
-    narration, 10.5's preference order yields to "cheapest durable form
-    a seat will load", and 8.1 recommends the registry rather than
-    requiring it. Hard rules show their IDs: an older
-    artifact's "hard rule 7" means §7.7. Final sweep: §2's example row
-    generalized; stale spots swept (§5.6's why, §10.3's why, §9.1's
-    "today"); the standard self-stamps draft until its merge, mirroring
-    implemented-by for specs; §12 Adoption added as the on-ramp. Render-script wiring in this
-    change: every projection opens with the shared terms and citation
-    forms (§9.2), and the script renders rules-lean projections — rules
-    with their one-line whys, short statements, templates, and tables; the
-    long narratives stay in this source.
+    0.6 — restructure for readability and machine effectiveness
+    (2026-12-12): rules carry stable decimal IDs and one-line rationales;
+    templates become literal blocks; every normative statement and all
+    numbering from 0.5 preserved. Terms are defined in the rule that uses
+    them; projections render rules-lean from this file plus the registry,
+    each opening with the shared terms and citation forms. Rules made
+    portable and role-neutral: 2.1 (runnable falsifier), 2.3
+    (independence), 3.3 (probe forms, unprobed exit), 4.2/10.2/11
+    (team-neutral), 6.3 (list-shaped PR fields), 8.1 (registry split to
+    docs/defect-registry.md — recommended, not required; the four generic
+    rows dissolved into 7.3/7.5/5.5/3.1), 10.3–10.5 (mainline,
+    de-narrated), 12 (adoption on-ramp). The standard self-stamps draft
+    until its merge approves it.
   - >-
     0.5 — retro harvest at the phase-5 merge (PR #12): one §8 row (retry
     starvation at the second boundary); findings-are-claims appended to the
