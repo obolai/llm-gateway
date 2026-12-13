@@ -345,7 +345,7 @@ ages. The numbers are a cited contract — do not renumber.
 - **7.7 — Fail closed at boundaries with a structured `{error, detail, hint}`
   envelope.** Golden-bytes fixtures pin the forwarded wire format
   byte-for-byte — any body transformation is a deliberate, logged code
-  path (D7); no attribution footers; secrets never in files, logs, or
+  path; no attribution footers; secrets never in files, logs, or
   transcripts. *Why:* a boundary must not improvise: a re-serialized body,
   a logged secret, or an appended footer each changes what a provider, a
   log reader, or a client sees without anyone deciding to.
