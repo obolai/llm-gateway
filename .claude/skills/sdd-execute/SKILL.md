@@ -101,9 +101,9 @@ ages. The numbers are a cited contract — do not renumber.
 
 ## 8. Defect-pattern registry
 
-Each entry: the pattern and its check. New entries arrive only through the
-harvest (§10). The first four rows are generic; the rest are scars this
-repository earned.
+Each entry: the defect pattern, and the check that catches it. New entries
+arrive only through the merge-time retro harvest (§10.5) — never invented
+mid-plan or mid-review.
 
 | Pattern | Check |
 |---|---|
