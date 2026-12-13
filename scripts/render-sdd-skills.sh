@@ -11,6 +11,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STANDARD="$REPO_ROOT/docs/sdd-standard.md"
+REGISTRY="$REPO_ROOT/docs/defect-registry.md"
 # Overridable so the staleness guard can render to a temp dir and diff,
 # instead of clobbering the tree it is checking.
 SKILLS_DIR="${SDD_SKILLS_DIR:-$REPO_ROOT/.claude/skills}"
@@ -61,7 +62,10 @@ lean() {
   '
 }
 
-# skill <dir> <name> <description> <heading>...
+# registry_table — the defect-pattern table from the registry document.
+registry_table() {
+  awk '/^\|/{print}' "$REGISTRY"
+}
 skill() {
   local dir="$1" name="$2" desc="$3"; shift 3
   local out="$SKILLS_DIR/$dir/SKILL.md"
@@ -78,6 +82,9 @@ skill() {
       echo
       echo "## $heading"
       section "$heading" | lean
+      case "$heading" in
+        8.*) echo; registry_table ;;
+      esac
     done
   } > "$out"
 }

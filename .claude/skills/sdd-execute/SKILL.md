@@ -101,9 +101,15 @@ ages. The numbers are a cited contract — do not renumber.
 
 ## 8. Defect-pattern registry
 
-Each entry: the defect pattern, and the check that catches it. New entries
-arrive only through the merge-time retro harvest (§10.5) — never invented
-mid-plan or mid-review.
+- **8.1 — The registry is a versioned document of its own.** Each entry:
+  the defect pattern, and the check that catches it. Entries arrive only
+  through the merge-time retro harvest (§10.5) — never invented mid-plan
+  or mid-review. The host repository keeps the file and seeds its first
+  rows; the standard never carries them. *Why:* the standard is process,
+  portable to any repository or team; the registry is that repository's
+  earned memory — mixing the two makes every adopter inherit scars it
+  never earned.
+
 
 | Pattern | Check |
 |---|---|
@@ -123,4 +129,3 @@ mid-plan or mid-review.
 | Assertion written against a CLI's interactive display format → the check can never pass | Assertions on CLI output run in the mode the pipeline uses (redis-cli captured output is non-TTY: use `--no-raw`, not the `(nil)` an interactive terminal prints) |
 | A pipeline's exit status is its last command's → `cmd \| tail` reports a failure as success | Any gate running a pipeline captures the real status (`set -o pipefail`, or a variable) rather than the last command's |
 | A retry loop's deterministic-failure enumeration stops at the first boundary it crossed (the codec) and misses the second (the database) — a value the store refuses retries identically forever at the queue head | For every defer/retry loop, enumerate deterministic refusals at both boundaries the data crosses — parse and store; both drop, never defer |
-
