@@ -14,10 +14,6 @@ that governs it (§8) and stays portable.
 
 | Pattern | Check |
 |---|---|
-| Fixture authoring (snippets that cannot run as written) | Fixture smoke in pre-flight: every plan snippet parses/compiles or names its pattern-pointer |
-| Cross-task compile sequencing | Sequencing constraints section per task; a conflict-scan row for every shared signature |
-| Ripple-site enumeration | Pre-flight grep over tests pinning any default the plan changes |
-| Spec↔plan drift | Final review re-reads the spec's testing expectations against shipped tests, not the plan's paraphrase |
 | Migration version ordering (`V2` sorts after `V10`) | Migrations listing test pins lexicographic discovery order from the jar classpath |
 | Smoke asserts HTTP 200 but not observable end-state | `make smoke-lite` asserts real state (key usable stream + non-stream, then revoked), never bare status codes |
 | Mutation and its audit row can disagree | Admin mutation tests assert the audit row inside the same transaction as the mutation |
@@ -33,6 +29,10 @@ that governs it (§8) and stays portable.
 
 ## Amendments
 
-- 0.1 — seeded from sdd-standard 0.6 §8: the first four rows generic, the
-  rest earned across phases 3–5 (growth history: phase-3 retro added five
-  rows, phase-4 added three and strengthened one, phase-5 added one).
+- 0.1 — seeded from sdd-standard 0.6 §8 with the twelve rows this
+  repository earned across phases 3–5 (phase-3 retro added five, phase-4
+  added three and strengthened one, phase-5 added one). The four generic
+  rows the old §8 carried dissolved into the standard's rules, where
+  three already lived: fixture authoring → §7.3 with §3.2's
+  pattern-pointer escape; ripple enumeration → §7.5; spec↔plan drift →
+  §5.5; cross-task compile sequencing → §3.1's conflict-scan clause.

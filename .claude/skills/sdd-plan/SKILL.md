@@ -31,7 +31,8 @@ seats:
 - **3.1 — Plans are decision-complete, not code-complete.** Fully
   specified: interfaces (names, signatures), exact values (constants, SQL,
   wire formats, strings), **pins** (each test's intent plus the assertions
-  that matter), sequencing constraints (what must compile after what),
+  that matter), sequencing constraints (what must compile after what,
+  with a conflict-scan row for every signature shared across tasks),
   acceptance criteria. Code appears only where the code *is* the decision.
   *Why:* a postponed decision
   surfaces mid-execution, where it costs a stop instead of a thought.
@@ -75,10 +76,6 @@ seats:
 
 | Pattern | Check |
 |---|---|
-| Fixture authoring (snippets that cannot run as written) | Fixture smoke in pre-flight: every plan snippet parses/compiles or names its pattern-pointer |
-| Cross-task compile sequencing | Sequencing constraints section per task; a conflict-scan row for every shared signature |
-| Ripple-site enumeration | Pre-flight grep over tests pinning any default the plan changes |
-| Spec↔plan drift | Final review re-reads the spec's testing expectations against shipped tests, not the plan's paraphrase |
 | Migration version ordering (`V2` sorts after `V10`) | Migrations listing test pins lexicographic discovery order from the jar classpath |
 | Smoke asserts HTTP 200 but not observable end-state | `make smoke-lite` asserts real state (key usable stream + non-stream, then revoked), never bare status codes |
 | Mutation and its audit row can disagree | Admin mutation tests assert the audit row inside the same transaction as the mutation |

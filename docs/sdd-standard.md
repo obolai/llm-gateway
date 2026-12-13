@@ -30,8 +30,10 @@ amendments:
     team configurations too. §6's multi-item fields render one
     bullet per item, and it gains rule 6.3: multi-item fields are lists,
     never paragraphs. §8's table moved to a versioned registry document
-    of its own (docs/defect-registry.md, rule 8.1); the standard is
-    repo-portable process. Hard rules show their IDs: an older
+    of its own (docs/defect-registry.md, rule 8.1) holding only earned
+    rows — the four generic seeded rows dissolved into the rules, where
+    three already lived (§7.3, §7.5, §5.5; the conflict-scan clause lands
+    in §3.1); the standard is repo-portable process. Hard rules show their IDs: an older
     artifact's "hard rule 7" means §7.7. Render-script wiring in this
     change: every projection opens with the shared terms and citation
     forms (§9.2), and the script renders rules-lean projections — rules
@@ -187,7 +189,8 @@ seats:
 - **3.1 — Plans are decision-complete, not code-complete.** Fully
   specified: interfaces (names, signatures), exact values (constants, SQL,
   wire formats, strings), **pins** (each test's intent plus the assertions
-  that matter), sequencing constraints (what must compile after what),
+  that matter), sequencing constraints (what must compile after what,
+  with a conflict-scan row for every signature shared across tasks),
   acceptance criteria. Code appears only where the code *is* the decision.
   *Why:* a postponed decision
   surfaces mid-execution, where it costs a stop instead of a thought.
