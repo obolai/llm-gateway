@@ -17,6 +17,7 @@ up:     ## kind create + postgres/redis (infra base only; never touches a deploy
 	  --from-literal=llm-admin-token="$${LLM_ADMIN_TOKEN:-$$(openssl rand -hex 24)}" \
 	  --from-literal=glm-api-key="$${GLM_API_KEY:?GLM_API_KEY must be set}" \
 	  --from-literal=deepseek-api-key="$${DEEPSEEK_API_KEY:-}" \
+	  --from-literal=minimax-api-key="$${MINIMAX_API_KEY:-}" \
 	  --dry-run=client -o yaml | kubectl apply -f -
 	kubectl apply -k deploy/base
 	./deploy/verify-cluster.sh
