@@ -27,38 +27,39 @@ description: Load at merge — the harvest into the standard and its registry, c
   a same-family miss. *Why:* a
   shared family of blind spots is invisible from inside it, and the
   unproven fix is not free — evidence before architecture.
-- **10.3 — Run escape analysis on every defect that reaches main.** Map it
-  back to the gate that should have caught it; the mapping feeds the
-  registry. *Why:* a defect that reaches main is the process's own test
+- **10.3 — Run escape analysis on every defect that reaches the mainline.**
+  Map it back to the gate that should have caught it; the mapping feeds
+  the learned checks (§8). *Why:* a defect that reaches main is the process's own test
   result; not reading it throws away the cheapest calibration there is.
-- **10.4 — Weight the whole-branch seat on money paths.** Phase 4's
-  per-task seats caught a test race and a logging breach but rationalized
-  the three money blockers as trade-offs; the cross-cutting seat found all
-  five. Phase 5, same direction: the per-task seats blessed both blockers (a
-  smoke leg grepping a sink a decision had removed; a NUL session id
-  starving the ledger behind it) and the cross-cutting seat found both. The
-  finding's criticality
-  tier matters less than whether the seat is the cross-cutting one. *Why:* the expensive
-  misses were not oversights but rationalized trade-offs, and only a seat
-  reading the whole branch can tell a trade-off from a blocker.
+- **10.4 — Weight the whole-branch seat on money paths.** Per-task seats
+  judge their own tree and can rationalize a blocker as a trade-off; the
+  cross-cutting seat reads the whole branch and is the one that can tell
+  a trade-off from a blocker. The finding's criticality tier matters
+  less than whether the seat is the cross-cutting one. *Why:* the
+  expensive misses are rationalized trade-offs, not oversights — in this
+  repository, every money-path blocker the per-task seats blessed was
+  caught by the cross-cutting seat — and only a seat reading the whole
+  branch can tell the difference.
 - **10.5 — The harvest is the only way this standard grows.** At every
-  merge, feed the run's lessons in: a registry row, a scanner rule, a
-  template field, or a hard rule — in that order of preference. The
-  document versions itself through its amendments log. *Why:* a process
+  merge, feed the run's lessons into the cheapest durable form a future
+  seat will load: a registry row, a scanner rule, a template field, or a
+  hard rule. The document versions itself through its amendments log. *Why:* a process
   that never changes to match what it learned is not a process, just a
   habit — and a habit rots.
 
 
 ## 8. Defect-pattern registry
 
-- **8.1 — The registry is a versioned document of its own.** Each entry:
-  the defect pattern, and the check that catches it. Entries arrive only
-  through the merge-time retro harvest (§10.5) — never invented mid-plan
-  or mid-review. The host repository keeps the file and seeds its first
-  rows; the standard never carries them. *Why:* the standard is process,
-  portable to any repository or team; the registry is that repository's
-  earned memory — mixing the two makes every adopter inherit scars it
-  never earned.
+- **8.1 — Learned defects land as durable checks; the registry is the
+  recommended home.** Each entry: the defect pattern, and the check that
+  catches it. The recommended form is a standalone versioned registry,
+  growing only through the merge-time retro harvest (§10.5) — a row is
+  cheaper than a rule, and rows render into the stage views. A repository
+  may land lessons directly as hard rules or scanner checks instead; the
+  standard requires that every lesson lands somewhere a future seat will
+  load, never in working state. *Why:* the practice is the point — a
+  lesson left in working state dies with the run; the registry is just
+  where lessons are cheapest to land.
 
 
 | Pattern | Check |

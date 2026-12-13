@@ -64,14 +64,16 @@ seats:
 
 ## 8. Defect-pattern registry
 
-- **8.1 — The registry is a versioned document of its own.** Each entry:
-  the defect pattern, and the check that catches it. Entries arrive only
-  through the merge-time retro harvest (§10.5) — never invented mid-plan
-  or mid-review. The host repository keeps the file and seeds its first
-  rows; the standard never carries them. *Why:* the standard is process,
-  portable to any repository or team; the registry is that repository's
-  earned memory — mixing the two makes every adopter inherit scars it
-  never earned.
+- **8.1 — Learned defects land as durable checks; the registry is the
+  recommended home.** Each entry: the defect pattern, and the check that
+  catches it. The recommended form is a standalone versioned registry,
+  growing only through the merge-time retro harvest (§10.5) — a row is
+  cheaper than a rule, and rows render into the stage views. A repository
+  may land lessons directly as hard rules or scanner checks instead; the
+  standard requires that every lesson lands somewhere a future seat will
+  load, never in working state. *Why:* the practice is the point — a
+  lesson left in working state dies with the run; the registry is just
+  where lessons are cheapest to land.
 
 
 | Pattern | Check |
