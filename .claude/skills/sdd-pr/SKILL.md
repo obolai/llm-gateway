@@ -19,16 +19,20 @@ The PR body's shape, exactly:
 
 ```markdown
 Tier:        <tier> — <why it lands there>
-Claim:       one sentence in plain words
-Risk cores:  file → why it is the blast radius → the falsifying test (2-3 entries;
-             everything else is mechanical)
-Already      which review seats ran, at what discipline, with what suite evidence —
-verified:     machines verified behavior; the approver judges and spot-checks.
-             Executed gates and never-yet-run falsifiers are named separately.
-Route:       a timed reading order for a reviewer who did not attend the design
-             (test intents first — they encode the design)
-Decisions:   one line each → spec@version (link)
-Deficits:    declined findings + known-unknowns, volunteered with their dispositions
+Claim:       one sentence in plain words; if the change resists one sentence,
+             split the PR, not the sentence
+Risk cores:  2-3 cores; everything else is mechanical. One bullet per core,
+             each in this shape:
+               <file> — <why it is the blast radius> — <the falsifying test>
+Already      one bullet per gate or seat, each in this shape:
+verified:      <gate, suite, or seat> — <what it proved>
+             never-yet-run falsifiers get their own bullets, named
+Route:       a numbered list, one stop per line:
+               <n>. <file or artifact> — <what to look for there>
+             test intents first — they encode the design
+Decisions:   one bullet each → spec@version (link)
+Deficits:    one bullet per item, each in this shape:
+               <declined finding or known-unknown> — <its disposition>
 ```
 
 - **6.1 — The claim is the floor.** On T2 the approver restates it in
@@ -40,6 +44,12 @@ Deficits:    declined findings + known-unknowns, volunteered with their disposit
   run (a smoke leg awaiting its first cluster run) is a claim, not a gate;
   the PR says so. *Why:* the approval must know exactly what the live gate
   still owes.
+- **6.3 — Multi-item fields are lists, never paragraphs.** Risk cores,
+  verified gates, route stops, decisions, and deficits render one bullet
+  each, in the micro-shape the template shows; the claim stays one
+  sentence. Prose inside a multi-item field is a defect in the route.
+  *Why:* the approver scans the body against a clock — a paragraph hides
+  its items the same way prose hides decisions a table would show.
 
 
 ## 4. Criticality tiers
