@@ -1,4 +1,4 @@
-# LLM Proxy — Engineering Rules
+# LLM Gateway — Engineering Rules
 
 Any coding agent working in this repo is bound by these rules.
 
