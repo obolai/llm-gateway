@@ -20,9 +20,11 @@ description: Load at merge — the harvest into the standard and its registry, c
   tested against real failures is a rubber stamp with a motor.
 - **10.2 — Record the reviewer-independence known-unknown.** One model
   family writing, testing, and reviewing shares one set of blind spots —
-  and this repository's human seat is also the author. The process accepts
-  that correlation as recorded; adopt cross-family review only after a
-  seeded-defect calibration demonstrates a same-family miss. *Why:* a
+  compounded when the approving human is also the author, always true
+  solo; a team approver who did not author the diff breaks the human side
+  of the correlation. Accept the remaining correlation as recorded; adopt
+  cross-family review only after a seeded-defect calibration demonstrates
+  a same-family miss. *Why:* a
   shared family of blind spots is invisible from inside it, and the
   unproven fix is not free — evidence before architecture.
 - **10.3 — Run escape analysis on every defect that reaches main.** Map it

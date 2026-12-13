@@ -60,11 +60,11 @@ wrote it**: blast radius, reversibility, contract surface.
   sign-off. Amending this standard is permanently T2.
   *Why:* the common misjudgment is not malice, just an author who did not
   realize which tree they were standing in.
-- **4.2 — Solo configuration.** One person fills every human seat. Agent
-  seats produce the evidence; that person's approval is the governance
-  event — accepting accountability over that evidence. On T2 the approver
+- **4.2 — Approval is a human governance event.** Agent seats produce
+  the review evidence; the approver accepts accountability over it — in
+  the solo configuration, one person fills every human seat; on a team,
+  whoever the team names, ideally not the author. On T2 the approver
   restates the PR's claim in their own words before approving (§6.1).
-  *Why:* evidence is not
-  accountability — a review stack can produce the first; only a human can
-  accept the second.
+  *Why:* evidence is not accountability — a review stack can produce the
+  first; only a human can accept the second.
 

@@ -24,7 +24,10 @@ amendments:
     independence requirement — a falsifier must be able to fail
     independently of its author (§10.1–10.2). One citation grammar (`§5`
     is a section, `§5.3` a rule). §3.3 names the probe's sanctioned forms
-    and the unprobed exit. Hard rules show their IDs: an older
+    and the unprobed exit. §4.2, §10.2, and §11 are reworded
+    configuration-neutral — approval is the governance event whoever the
+    approver is; solo becomes the one-person case, and the standard binds
+    team configurations too. Hard rules show their IDs: an older
     artifact's "hard rule 7" means §7.7. Render-script wiring in this
     change: every projection opens with the shared terms and citation
     forms (§9.2), and the script renders rules-lean projections — rules
@@ -227,13 +230,13 @@ wrote it**: blast radius, reversibility, contract surface.
   sign-off. Amending this standard is permanently T2.
   *Why:* the common misjudgment is not malice, just an author who did not
   realize which tree they were standing in.
-- **4.2 — Solo configuration.** One person fills every human seat. Agent
-  seats produce the evidence; that person's approval is the governance
-  event — accepting accountability over that evidence. On T2 the approver
+- **4.2 — Approval is a human governance event.** Agent seats produce
+  the review evidence; the approver accepts accountability over it — in
+  the solo configuration, one person fills every human seat; on a team,
+  whoever the team names, ideally not the author. On T2 the approver
   restates the PR's claim in their own words before approving (§6.1).
-  *Why:* evidence is not
-  accountability — a review stack can produce the first; only a human can
-  accept the second.
+  *Why:* evidence is not accountability — a review stack can produce the
+  first; only a human can accept the second.
 
 ## 5. Execution standard
 
@@ -398,9 +401,11 @@ repository earned.
   tested against real failures is a rubber stamp with a motor.
 - **10.2 — Record the reviewer-independence known-unknown.** One model
   family writing, testing, and reviewing shares one set of blind spots —
-  and this repository's human seat is also the author. The process accepts
-  that correlation as recorded; adopt cross-family review only after a
-  seeded-defect calibration demonstrates a same-family miss. *Why:* a
+  compounded when the approving human is also the author, always true
+  solo; a team approver who did not author the diff breaks the human side
+  of the correlation. Accept the remaining correlation as recorded; adopt
+  cross-family review only after a seeded-defect calibration demonstrates
+  a same-family miss. *Why:* a
   shared family of blind spots is invisible from inside it, and the
   unproven fix is not free — evidence before architecture.
 - **10.3 — Run escape analysis on every defect that reaches main.** Map it
@@ -424,7 +429,7 @@ repository earned.
   that never changes to match what it learned is not a process, just a
   habit — and a habit rots.
 
-## 11. Solo provisions
+## 11. Provisions for the human seat
 
 - **11.1 — Deep reading is a budget, not a spray.** Blast radius first,
   teaching value second (a diff that introduces a subsystem or encodes an
@@ -439,10 +444,11 @@ repository earned.
   design review regardless of code quality. *Why:* a decision that is cheap
   to make and ruinous to reverse must be owned by a human — the only party
   who can be held to its price.
-- **11.3 — Bus-factor is a recorded known-unknown.** Every subsystem has
-  exactly one human reader. The mitigation is the artifact trail — specs,
-  plans, and PR routes written so a future reader (human or agent) can
-  reconstruct intent without the author — and agent review seats on every
-  diff. *Why:* intent lives in one head; the artifact trail is what
-  survives it, so the trail must be enough to reconstruct the decision
-  without the author.
+- **11.3 — Bus-factor is a recorded known-unknown.** Count the humans
+  who can reconstruct each subsystem's intent — one everywhere in the
+  solo configuration; a team may still find subsystems at one. The
+  mitigation is the artifact trail — specs, plans, and PR routes written
+  so a future reader (human or agent) can reconstruct intent without the
+  author — and agent review seats on every diff. *Why:* intent lives in
+  heads, not the tree; the artifact trail is what survives them, so the
+  trail must be enough to reconstruct the decision without the author.
