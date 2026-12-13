@@ -75,25 +75,16 @@ usage events (counted, never thrown).
 ## Quickstart
 
 Prerequisites: JDK 26 toolchain (targeting release 25), Docker, kind, kubectl.
-Everything runs on your machine in a local kind cluster (Kubernetes-in-Docker)
-— no cloud needed. Tests also need Docker, for a Testcontainers Postgres.
+Everything runs locally in a kind cluster (Kubernetes-in-Docker) — no cloud
+needed.
 
 ```bash
-GLM_API_KEY=your-key make up      # kind cluster + Postgres + Redis + secrets
-make deploy                       # build, load, roll out, end with a live smoke
+GLM_API_KEY=… DEEPSEEK_API_KEY=… MINIMAX_API_KEY=… make up   # cluster + stores + secrets
+make deploy                                                  # roll out, ends with a live smoke
 ```
 
-Each provider key is optional — a provider without one is simply excluded from
-routing, with one WARN at startup:
-
-```bash
-GLM_API_KEY=… DEEPSEEK_API_KEY=… MINIMAX_API_KEY=… make up
-```
-
-`make deploy` ends with `smoke-lite green`: it mints an ephemeral team and key,
-makes real streaming and non-streaming calls, forces a GLM→DeepSeek failover
-when a DeepSeek key exists, exercises rate limiting and budgets, watches the
-usage ledger record the traffic, and revokes the key. The gateway answers on
+Provider keys are optional — a missing one just excludes that provider.
+`make deploy` ends with a green end-to-end smoke. The gateway answers on
 NodePort 30080, the admin API on 31081.
 
 ## Point a client at it
