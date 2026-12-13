@@ -3,8 +3,7 @@
 ```yaml
 id: sdd-standard
 version: 0.6
-status: draft            # flips to approved at merge — the approver's
-                         # merge is the stamp, as implemented-by is for specs
+status: approved          # stamped at the approver's merge of PR #27
 criticality: T2          # amending this document is permanently top-tier —
                          # it configures every gate the process has
 supersedes: none
