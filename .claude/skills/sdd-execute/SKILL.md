@@ -41,9 +41,9 @@ description: Load for implementer, reviewer, and controller seats during executi
   (§3.4). A reviewer's finding is a claim like any other: verify a blocker
   against the tree before
   fixing; a refuted finding is recorded as refuted, never silently dropped.
-  The controller runs the §8 checks too. *Why:* the registry already
-  existed when a signature change broke ten call sites and was found by
-  compile error, not grep.
+  The controller runs the learned-check table too (§8). *Why:* a learned
+  check that no seat re-runs is history, not a gate — verification is
+  not delegated.
 - **5.7 — Each seat runs on the model its plan declares, and the execution
   log — the working record of the run (§3.4) — records which model produced
   which artifact.** A seat that cannot run on the named

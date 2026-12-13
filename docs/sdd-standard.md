@@ -3,7 +3,8 @@
 ```yaml
 id: sdd-standard
 version: 0.6
-status: approved
+status: draft            # flips to approved at merge — the approver's
+                         # merge is the stamp, as implemented-by is for specs
 criticality: T2          # amending this document is permanently top-tier —
                          # it configures every gate the process has
 supersedes: none
@@ -38,7 +39,10 @@ amendments:
     narration, 10.5's preference order yields to "cheapest durable form
     a seat will load", and 8.1 recommends the registry rather than
     requiring it. Hard rules show their IDs: an older
-    artifact's "hard rule 7" means §7.7. Render-script wiring in this
+    artifact's "hard rule 7" means §7.7. Final sweep: §2's example row
+    generalized; stale spots swept (§5.6's why, §10.3's why, §9.1's
+    "today"); the standard self-stamps draft until its merge, mirroring
+    implemented-by for specs; §12 Adoption added as the on-ramp. Render-script wiring in this
     change: every projection opens with the shared terms and citation
     forms (§9.2), and the script renders rules-lean projections — rules
     with their one-line whys, short statements, templates, and tables; the
@@ -154,7 +158,7 @@ The decisions table is the machine layer:
 ```markdown
 | ID | Decision | Rationale | Falsifier |
 |----|----------|-----------|-----------|
-| D7 | The body is opaque bytes; the one sanctioned rewrite is the `model` field | re-serialization silently kills provider prefix caching | GatewayGoldenBytesTest pins byte-fidelity of the forwarded body |
+| D1 | Time is stored in UTC; the one sanctioned conversion is at the API boundary | local-time storage silently corrupts ordering across DST | InvoiceWindowTest pins window ordering across a DST boundary |
 ```
 
 - **2.1 — Every decision carries a falsifier.** A decision without one is
@@ -277,9 +281,9 @@ wrote it**: blast radius, reversibility, contract surface.
   (§3.4). A reviewer's finding is a claim like any other: verify a blocker
   against the tree before
   fixing; a refuted finding is recorded as refuted, never silently dropped.
-  The controller runs the §8 checks too. *Why:* the registry already
-  existed when a signature change broke ten call sites and was found by
-  compile error, not grep.
+  The controller runs the learned-check table too (§8). *Why:* a learned
+  check that no seat re-runs is history, not a gate — verification is
+  not delegated.
 - **5.7 — Each seat runs on the model its plan declares, and the execution
   log — the working record of the run (§3.4) — records which model produced
   which artifact.** A seat that cannot run on the named
@@ -384,7 +388,7 @@ ages. The numbers are a cited contract — do not renumber.
 - **9.1 — Triage every candidate rule: script it, then template it, prose
   only as last resort.** A script's rules cost zero agent context.
   *Why:* every rule a machine enforces is a rule no reviewer has to carry.
-  Implemented today: the projection-regeneration guard (`make check-sdd`)
+  Implemented: the projection-regeneration guard (`make check-sdd`)
   and the comment-identifier gate (§7.1, §7.8). Backlog, in priority
   order: front-matter completeness on spec/plan/PR; decision→task coverage;
   tier floor vs. diff paths; fixture smoke; findings-disposition
@@ -414,7 +418,7 @@ ages. The numbers are a cited contract — do not renumber.
   unproven fix is not free — evidence before architecture.
 - **10.3 — Run escape analysis on every defect that reaches the mainline.**
   Map it back to the gate that should have caught it; the mapping feeds
-  the learned checks (§8). *Why:* a defect that reaches main is the process's own test
+  the learned checks (§8). *Why:* a defect that reaches the mainline is the process's own test
   result; not reading it throws away the cheapest calibration there is.
 - **10.4 — Weight the whole-branch seat on money paths.** Per-task seats
   judge their own tree and can rationalize a blocker as a trade-off; the
@@ -455,3 +459,15 @@ ages. The numbers are a cited contract — do not renumber.
   author — and agent review seats on every diff. *Why:* intent lives in
   heads, not the tree; the artifact trail is what survives them, so the
   trail must be enough to reconstruct the decision without the author.
+
+## 12. Adoption
+
+- **12.1 — Adopting the standard is four steps.** (1) Place the pointer —
+  a line in the file every session loads, naming this document as
+  binding. (2) Serve the stages — render the stage views, or serve this
+  file whole; what a seat never loads, it cannot follow (§9.2). (3) Seed
+  the learned checks — start the registry with the first earned row, or
+  land lessons directly as rules and scanner checks (§8.1). (4) Bind from
+  your first spec forward — earlier artifacts are grandfathered, not
+  rewritten. *Why:* an on-ramp is part of a portable standard; without
+  one, adoption is archaeology.

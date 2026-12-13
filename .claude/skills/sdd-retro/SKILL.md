@@ -29,7 +29,7 @@ description: Load at merge — the harvest into the standard and its registry, c
   unproven fix is not free — evidence before architecture.
 - **10.3 — Run escape analysis on every defect that reaches the mainline.**
   Map it back to the gate that should have caught it; the mapping feeds
-  the learned checks (§8). *Why:* a defect that reaches main is the process's own test
+  the learned checks (§8). *Why:* a defect that reaches the mainline is the process's own test
   result; not reading it throws away the cheapest calibration there is.
 - **10.4 — Weight the whole-branch seat on money paths.** Per-task seats
   judge their own tree and can rationalize a blocker as a trade-off; the

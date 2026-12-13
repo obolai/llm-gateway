@@ -34,7 +34,7 @@ The decisions table is the machine layer:
 ```markdown
 | ID | Decision | Rationale | Falsifier |
 |----|----------|-----------|-----------|
-| D7 | The body is opaque bytes; the one sanctioned rewrite is the `model` field | re-serialization silently kills provider prefix caching | GatewayGoldenBytesTest pins byte-fidelity of the forwarded body |
+| D1 | Time is stored in UTC; the one sanctioned conversion is at the API boundary | local-time storage silently corrupts ordering across DST | InvoiceWindowTest pins window ordering across a DST boundary |
 ```
 
 - **2.1 — Every decision carries a falsifier.** A decision without one is
