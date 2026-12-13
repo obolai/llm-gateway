@@ -92,7 +92,7 @@ ages. The numbers are a cited contract — do not renumber.
   log reader, or a client sees without anyone deciding to.
 - **7.8 — Decision identifiers live in meta artifacts only.** A decision
   identifier is the stable ID a spec's decisions table assigns a row
-  (`D7`). Identifiers appear in the meta artifacts — the spec, plan, task
+  (`D<n>`). Identifiers appear in the meta artifacts — the spec, plan, task
   instructions (the per-task sheet an implementer receives), execution log,
   review findings, and PR bodies — and never in shipped code. *Why:* an ID
   is a pointer into a document that amends and moves; shipped code is the
