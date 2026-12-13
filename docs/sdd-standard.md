@@ -11,18 +11,11 @@ supersedes: none
 amendments:
   - >-
     0.6 — restructure for readability and machine effectiveness
-    (2026-12-12): rules carry stable decimal IDs and one-line rationales;
-    templates become literal blocks; every normative statement and all
-    numbering from 0.5 preserved. Terms are defined in the rule that uses
-    them; projections render rules-lean from this file plus the registry,
-    each opening with the shared terms and citation forms. Rules made
-    portable and role-neutral: 2.1 (runnable falsifier), 2.3
-    (independence), 3.3 (probe forms, unprobed exit), 4.2/10.2/11
-    (team-neutral), 6.3 (list-shaped PR fields), 8.1 (registry split to
-    docs/defect-registry.md — recommended, not required; the four generic
-    rows dissolved into 7.3/7.5/5.5/3.1), 10.3–10.5 (mainline,
-    de-narrated), 12 (adoption on-ramp). The standard self-stamps draft
-    until its merge approves it.
+    (2026-12-12): rules carry decimal IDs and one-line rationales;
+    templates become literal; terms are defined in the rule that uses
+    them; the registry splits out to docs/defect-registry.md; rules
+    become portable and role-neutral; §12 adds the adoption on-ramp.
+    Every normative statement and all numbering from 0.5 preserved.
   - >-
     0.5 — retro harvest at the phase-5 merge (PR #12): one §8 row (retry
     starvation at the second boundary); findings-are-claims appended to the
