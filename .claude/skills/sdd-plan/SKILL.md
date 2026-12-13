@@ -40,12 +40,17 @@ seats:
   appropriate error handling" defers a decision — a plan failure. The test:
   is a decision being postponed? *Why:* distinguishing these two is the
   difference between a plan and a wish.
-- **3.3 — Wire-level pins are probed, not assumed.** A plan that pins
-  server-side behavior sends the implementer to the real server before
-  coding, and the log records the probe. *Why:* documentation and memory
-  both flatten edge replies (an empty pending list answers an empty array,
-  not nil; a trimmed pending entry returns null fields); the server is the
-  only authority.
+- **3.3 — Wire-level pins are probed, not assumed.** A plan that pins the
+  behavior of software it does not own — a datastore, a provider API —
+  records how each pin was observed: usually a throwaway instance of the
+  same build the implementer stands up itself (a local container), or
+  replies a real instance already gave (recorded traffic, debug bodies).
+  Never probe production or staging; never trust documentation or memory
+  alone. When nothing can be observed, the pin is marked unprobed and
+  rides the PR's deficits until first live contact proves it. *Why:*
+  documentation and memory both flatten edge replies (an empty pending
+  list answers an empty array, not nil; a trimmed pending entry returns
+  null fields); the running software is the only authority.
 - **3.4 — Plans freeze at dispatch; the execution log outranks them
   after.** The execution log is the working record of the run — progress,
   rulings, findings, dispositions; tool-provided, so this standard norms
