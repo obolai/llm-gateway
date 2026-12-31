@@ -7,19 +7,22 @@ narrative; amend in place when behavior changes.
 
 | You request | Provider | Sent as | If that provider fails |
 |---|---|---|---|
-| `glm-5.4`, `glm-5.3`, `glm-5.2` | GLM | same id | retried on DeepSeek `deepseek-v4-pro` |
-| `glm-5.3-flash` | GLM | same id | retried on DeepSeek `deepseek-flash` |
-| `glm-4.7`, `glm-4.6` | GLM | same id | retried on DeepSeek `deepseek-v4-pro` |
-| `deepseek-v4-pro` | DeepSeek | same id | retried on GLM `glm-5.3` |
-| `deepseek-flash` | DeepSeek | same id | retried on GLM `glm-5.3-flash` |
-| `minimax-m4` | MiniMax | `MiniMax-M4` | retried on DeepSeek `deepseek-v4-pro` |
-| `minimax-m3.1-flash` | MiniMax | `MiniMax-M3.1-Flash` | retried on DeepSeek `deepseek-flash` |
-| `claude-opus-4-7` | GLM | `glm-5.4` | retried on DeepSeek `deepseek-v4-pro` |
-| `claude-sonnet-4-6` | GLM | `glm-5.3` | retried on DeepSeek `deepseek-v4-pro` |
+| `glm-5.4`, `glm-5.3` | GLM | same id | retried on MiniMax `minimax-m4` |
+| `glm-5.3-flash` | GLM | same id | retried on MiniMax `minimax-m3.1-flash` |
+| `minimax-m4` | MiniMax | `MiniMax-M4` | retried on GLM `glm-5.3` |
+| `minimax-m3.1-flash` | MiniMax | `MiniMax-M3.1-Flash` | retried on GLM `glm-5.3-flash` |
+| `claude-opus-4-7` | GLM | `glm-5.4` | retried on MiniMax `minimax-m4` |
+| `claude-sonnet-4-6` | GLM | `glm-5.3` | retried on MiniMax `minimax-m4` |
+| `deepseek-v4-pro` | DeepSeek | same id | nothing — manual selection only |
+| `deepseek-flash` | DeepSeek | same id | nothing — manual selection only |
 
-Failover into MiniMax stays manual: its models require adaptive thinking and
-reject a request that disables it, so an automatic GLM→MiniMax move could turn
-a working request into a client-visible error.
+`glm-5.2`, `glm-4.7` and `glm-4.6` are retired: a request naming one is
+unknown (404), not routed.
+
+The GLM→MiniMax move carries an accepted hazard: MiniMax's models always
+think and reject a request that disables thinking, and reject a history
+containing GLM's `mcp_tool_use` blocks. Such a request answers 400 during a
+GLM outage instead of being absorbed by the failover.
 
 A request line records both names plus why it routed:
 
