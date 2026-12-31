@@ -41,29 +41,34 @@
 # direction. Invoice-true reporting is likewise deferred, out of scope for the
 # metering phase per its spec.
 version: "2026-12-11.1"
+# Failover pairs are GLM ↔ MiniMax within a tier (Jay, 2026-12-31): both
+# GLM pro rows and both pro aliases fail over to MiniMax-M4, the flash row to
+# MiniMax-M3.1-Flash, and both MiniMax rows back to GLM. DeepSeek is manual
+# selection only — nothing fails over to it and it fails over to nothing.
+# The GLM fleet is glm-5.3, glm-5.4 and glm-5.3-flash: glm-5.2, glm-4.7 and
+# glm-4.6 were retired from this registry on 2026-12-31 and a request naming
+# one is unknown (404), not routed.
+#
+# Known hazard, accepted with the pairing: a GLM hop that answers 429 or 5xx
+# is replayed on MiniMax with its body unchanged, and MiniMax answers 400 to
+# a body carrying thinking.type="disabled" (M4 and M3.1-Flash always think)
+# and to a history containing GLM's mcp_tool_use / mcp_tool_result blocks
+# (probed 2026-12-14). A 400 is not retryable, so a request of either shape
+# fails visibly while GLM is parked instead of being absorbed by the hop.
 models:
-  - {id: glm-5.3, provider: glm, model_id: glm-5.3, failover: deepseek-v4-pro}
-  - {id: glm-5.4, provider: glm, model_id: glm-5.4, failover: deepseek-v4-pro}
-  - {id: glm-5.2, provider: glm, model_id: glm-5.2, failover: deepseek-v4-pro}
-  - {id: glm-5.3-flash, provider: glm, model_id: glm-5.3-flash, failover: deepseek-flash}
-  - {id: glm-4.7, provider: glm, model_id: glm-4.7, failover: deepseek-v4-pro}
-  - {id: glm-4.6, provider: glm, model_id: glm-4.6, failover: deepseek-v4-pro}
-  - {id: deepseek-v4-pro, provider: deepseek, model_id: deepseek-v4-pro, failover: glm-5.3}
-  - {id: deepseek-flash, provider: deepseek, model_id: deepseek-flash, failover: glm-5.3-flash}
+  - {id: glm-5.3, provider: glm, model_id: glm-5.3, failover: minimax-m4}
+  - {id: glm-5.4, provider: glm, model_id: glm-5.4, failover: minimax-m4}
+  - {id: glm-5.3-flash, provider: glm, model_id: glm-5.3-flash, failover: minimax-m3.1-flash}
+  - {id: deepseek-v4-pro, provider: deepseek, model_id: deepseek-v4-pro}
+  - {id: deepseek-flash, provider: deepseek, model_id: deepseek-flash}
   # Aliases: Claude-family names keep Claude Code working when it picks a
   # Claude model; each routes to the GLM tier matching its class — aligned
   # 2026-12-09 with the owner's dispatch env (opus tier → glm-5.4,
-  # sonnet tier → glm-5.3).
-  - {id: claude-opus-4-7, provider: glm, model_id: glm-5.4, failover: deepseek-v4-pro}
-  - {id: claude-sonnet-4-6, provider: glm, model_id: glm-5.3, failover: deepseek-v4-pro}
-  # MiniMax homes fail over to DeepSeek — live-probed 2026-12-11 through the
-  # deployed gateway: DeepSeek served a thinking-enabled Anthropic body
-  # end-to-end. The reverse direction stays manual-only: M4 and M3.1-Flash
-  # always think, so a GLM failover carrying thinking.type="disabled" would
-  # arrive here, answer 400, and turn a working request into a client-visible
-  # error.
-  - {id: minimax-m4, provider: minimax, model_id: MiniMax-M4, failover: deepseek-v4-pro}
-  - {id: minimax-m3.1-flash, provider: minimax, model_id: MiniMax-M3.1-Flash, failover: deepseek-flash}
+  # sonnet tier → glm-5.3) — and fails over to that tier's pair.
+  - {id: claude-opus-4-7, provider: glm, model_id: glm-5.4, failover: minimax-m4}
+  - {id: claude-sonnet-4-6, provider: glm, model_id: glm-5.3, failover: minimax-m4}
+  - {id: minimax-m4, provider: minimax, model_id: MiniMax-M4, failover: glm-5.3}
+  - {id: minimax-m3.1-flash, provider: minimax, model_id: MiniMax-M3.1-Flash, failover: glm-5.3-flash}
 capabilities:
   glm: [streaming, tools]
   deepseek: [streaming, tools]
@@ -71,10 +76,7 @@ capabilities:
 prices:
   glm-5.4:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
   glm-5.3:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
-  glm-5.2:           {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}
   glm-5.3-flash:     {currency: USD, input: 0.15, output: 0.50, cache_write: 0.15, cache_read: 0.03}
-  glm-4.7:           {currency: USD, input: 0.60, output: 2.20, cache_write: 0.60, cache_read: 0.11}
-  glm-4.6:           {currency: USD, input: 0.60, output: 2.20, cache_write: 0.60, cache_read: 0.11}
   deepseek-v4-pro:   {currency: USD, input: 0.66, output: 1.98, cache_write: 0.66, cache_read: 0.022}
   deepseek-flash:    {currency: USD, input: 0.15, output: 0.60, cache_write: 0.15, cache_read: 0.003}
   claude-opus-4-7:   {currency: USD, input: 1.40, output: 4.40, cache_write: 1.40, cache_read: 0.26}  # mirrors glm-5.4

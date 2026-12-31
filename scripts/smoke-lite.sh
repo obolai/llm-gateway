@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke through the kind NodePort with a REAL virtual key:
 # create ephemeral key via admin api -> per-provider non-stream + stream ->
-# forced glm->deepseek failover (breaker opens, transition counter exposed) ->
+# forced glm->minimax failover (breaker opens, transition counter exposed) ->
 # rpm/budget enforcement legs -> revoke.
 set -euo pipefail
 
@@ -22,6 +22,7 @@ provider_key_len() {
 }
 GLM_PRESENT=$(provider_key_len glm-api-key)
 DEEPSEEK_PRESENT=$(provider_key_len deepseek-api-key)
+MINIMAX_PRESENT=$(provider_key_len minimax-api-key)
 
 MODELS="[\"$GLM_MODEL\"]"
 if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then MODELS="[\"$GLM_MODEL\",\"$DEEPSEEK_MODEL\"]"; fi
@@ -226,8 +227,8 @@ else
   echo "$NOT_CONFIGURED"
 fi
 
-if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
-  echo "== forced failover (glm -> deepseek)"
+if [ "$MINIMAX_PRESENT" -gt 0 ]; then
+  echo "== forced failover (glm -> minimax)"
   restore_glm_url() {
     kubectl -n llm set env deployment/gateway GLM_BASE_URL="$GLM_BASE_URL_LIVE" > /dev/null
     kubectl -n llm rollout status deployment/gateway --timeout=120s > /dev/null
@@ -274,7 +275,7 @@ if [ "$DEEPSEEK_PRESENT" -gt 0 ]; then
   # request above cannot move it; and breaker state is per replica while the
   # NodePort scatters requests across replicas. Pin one replica through its
   # own port-forward and drive five glm-model requests through the tunnel —
-  # each still fails over to DeepSeek and answers 200 — so the fifth failure
+  # each still fails over to MiniMax and answers 200 — so the fifth failure
   # opens that replica's glm breaker. The same tunnel's /metrics must then
   # carry the transition counter as a real sample line: which labels a
   # transition carries is the unit tests' pin; this leg pins exposure.
@@ -361,7 +362,7 @@ print(ready[0]["metadata"]["name"] if ready else "")')
   restore_glm_url
   trap - EXIT
 else
-  echo "skip: forced failover (deepseek key absent)"
+  echo "skip: forced failover (minimax key absent)"
 fi
 
 echo "== rpm enforcement (limit 3, burst 6)"

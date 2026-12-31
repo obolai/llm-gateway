@@ -3,7 +3,7 @@
 ```yaml
 id: 2026-12-11-failover-stickiness
 status: implemented
-version: 0.3
+version: 0.4
 supersedes: none
 implemented-by: "#17"
 criticality: T2  # routing is the availability path and the money path — which
@@ -74,7 +74,7 @@ every 30 s because the breaker treats all 429s as thirty-second problems.
 | P6-3 | **Session stickiness: on the wall.** Recovery flips every session home at once; the accepted cost is one cold-cache first turn per session that warmed on the failover provider. No per-session route state ships in this phase | The 2026-12-08 build-order amendment already ruled affinity rare-event insurance, not a daily saver. Per-session homes re-import D8's Redis map — a hot-path read/write every request, a sliding TTL, and one more interaction with two-replica breaker divergence — to soften a once-per-outage cost. The ledger already records `route_reason` and `ttft_ms` per row, so this cost is measurable before it is paid for | the revival signal is observable without building anything: post-recovery ledger rows for sessions that served on failover showing a material TTFT regression. If that appears, D8's map is the plug-in point and earns its own spec |
 | P6-4 | Every breaker transition is **one log line + one counter increment**: `gateway_breaker_transitions_total{provider,state}` on the existing minimal Prometheus registry, state ∈ `open`, `half-open`, `closed`, `backoff`; one INFO line per probe result carrying the streak (n of 3). The current split of seats stays: the forwarder logs, the breaker stays log-free | The owner must be able to SEE stickiness working in `kubectl logs` — today `circuit_close` can mean "one lucky probe," and nothing counts transitions at all. One line and one counter per transition keeps the observable equal to the state machine, no more | metrics-exposure test: each transition increments exactly its labeled counter; a log-assertion test pins one line per transition and the probe-result lines |
 | P6-5 | Stances. **D9 unchanged**: failover stays pre-first-byte, at most one move per request, the move stays immediate (the shipped reading — the design's jittered backoff/Retry-After honoring was not shipped and this phase does not reopen it); probes are ordinary admitted user requests, never synthetic health calls — no spend without a user behind it. **Per-replica divergence stays**: two replicas, two in-process breakers; backoff adds no shared state and does not drag D5's Redis onto the route path. A restart forgets a backoff and pays at most one probe | Synthetic probes spend money on no one's request, and recovery evidence drawn from real traffic is the honest kind. Shared breaker state would make routing depend on Redis health — the breaker is a preference and must never become an outage. Divergence is bounded: both replicas see the same 429 stream and enter backoff within one backoff of each other | RoutePlanner tests: a provider in backoff plans failover-only exactly as an open circuit does; no-failover still routes home; a fresh breaker (post-restart state) plans home; a call-count test with the fake Redis client pins zero Redis round-trips on the route path |
-| P6-6 | The registry's MiniMax rows gain failover pairs — `minimax-m4 → deepseek-v4-pro`, `minimax-m3.1-flash → deepseek-flash` (Jay, 2026-12-11) — gated on a **live probe before the registry edit**: DeepSeek must accept a thinking-enabled Anthropic body end-to-end, the same live-probe discipline the MiniMax rows themselves were verified with (2026-12-10). The registry comment block ("MiniMax is manual selection only — no failover pair, in either direction") is rewritten when the edit lands | The manual-only stance exists because a GLM→MiniMax failover could deliver a thinking-disabled body that MiniMax 400s — a working request turned into a client-visible error. The MiniMax→DeepSeek direction has no such hazard: a thinking-disabled body is refused by MiniMax itself before any failover (its 400 is non-retryable and passes through verbatim, never reaching DeepSeek). With a pair, P6-2's every-429 backoff covers MiniMax's failover path too, closing the terminal-pass-through asymmetry | the probe transcript pinned as the plan-time gate: DeepSeek answers 200 to a thinking-enabled Anthropic body through the deployed path, or the edit does not land; a registry test pins both new pairs resolving to configured providers |
+| P6-6 | **Failover pairs are GLM ↔ MiniMax within a tier** (Jay, 2026-12-31): both GLM pro rows (`glm-5.3`, `glm-5.4`) and both pro aliases fail over to `minimax-m4`; `glm-5.3-flash` fails over to `minimax-m3.1-flash`; `minimax-m4 → glm-5.3` and `minimax-m3.1-flash → glm-5.3-flash`. **DeepSeek is manual selection only**: nothing fails over to a DeepSeek row and the DeepSeek rows fail over to nothing | The two subscription homes cover each other; DeepSeek is the owner's explicit pick, not an automatic one. The accepted cost is the hazard this spec's 0.1–0.3 walled off: a GLM hop that answers 429 or 5xx is replayed on MiniMax with its body unchanged, and MiniMax answers 400 to a body carrying `thinking.type="disabled"` and to a history containing GLM's `mcp_tool_use` / `mcp_tool_result` blocks (probed 2026-12-14). A 400 is non-retryable, so a request of either shape fails visibly while GLM is parked — where the DeepSeek pair absorbed it. P6-2's every-429 backoff covers both directions | `ModelRegistryTest` pins every pair above and both DeepSeek rows resolving with no failover; smoke-lite's forced GLM failure leg is served 200 by MiniMax with a `failover` usage event |
 | P6-7 | **Admin breaker endpoints on the gateway** (0.3 ruling): `GET /admin/breakers` returns each provider's live state on this pod (closed/open/half-open/backoff, backoff-until when parked; a recovering breaker renders `open` with its current streak); `POST /admin/breakers/{provider}/reset` clears that provider's breaker state — streaks, failures, and backoff — so the next request probes immediately. Both answer only to the existing admin bearer token (the shared secret wired into the gateway deployment as an env var; virtual-key auth never reaches them; 401 shape as elsewhere). Per-pod by construction — in-process state — so the runbook loops the gateway pods; at a fleet of two that is two curls | The owner pays for the subscription while failover spends at the margin, so "I know it is back" must not wait out a cap, and a restart is too blunt a lever (owner ruling). The GET halves the guesswork: see the state before and after resetting it | admin-auth tests: both endpoints 401 without/with a wrong token, answer with it; reset clears each state a test parks a breaker in; the GET renders every state shape; a breakerless provider name 404s |
 
 ## Testing expectations
@@ -89,17 +89,17 @@ every 30 s because the breaker treats all 429s as thirty-second problems.
   preserved; zero Redis calls on the route path.
 - Observability: counter exposure per transition; one log line per
   transition and per probe result.
-- P6-6 live probe (plan-time gate, T0 by Jay's directive — a registry-data
-  edit, no product code): DeepSeek accepts a thinking-enabled Anthropic body
-  end-to-end through the deployed path, or the MiniMax pairs do not land.
+- Registry pairs (P6-6): the fleet-file test pins every GLM and MiniMax
+  pair and both DeepSeek rows resolving with no failover; smoke-lite's
+  forced GLM failure leg is served by MiniMax.
 - Admin endpoints (unit): the P6-7 falsifiers above.
 - Unchanged gates stay green: golden bytes, NoRawPrint, coverage ≥ 80%.
 
 ## Out of scope (the wall)
 
-- Multi-home routing: one home per model stays; the one registry failover
-  change is P6-6's MiniMax→DeepSeek pairs — GLM→MiniMax stays manual-only
-  (the thinking-disabled 400 hazard is that direction's).
+- Multi-home routing: one home per model stays; the registry's single
+  failover target per model is P6-6's GLM↔MiniMax pairing — DeepSeek is
+  reached by naming it, never by a hop.
 - Per-key or per-team provider preference.
 - Session affinity beyond P6-3's wall: no Redis affinity map, no D8
   implementation.
@@ -109,6 +109,18 @@ every 30 s because the breaker treats all 429s as thirty-second problems.
 - Shared cross-replica breaker state.
 
 ## Amendments log
+
+- 0.4 — (2026-12-31, Jay) P6-6 replaced in full: the pairs become GLM ↔
+  MiniMax within a tier (pro to `minimax-m4`, flash to
+  `minimax-m3.1-flash`, and both MiniMax rows back to GLM), and DeepSeek
+  leaves the automatic path — manual selection only, no pair in either
+  direction. The wall's "GLM→MiniMax stays manual-only" line goes with it:
+  the direction's two 400 hazards (thinking-disabled body, replayed
+  `mcp_tool_use` history) are accepted as the cost, recorded in P6-6 and in
+  the registry comment block. The same ruling retires `glm-5.2`, `glm-4.7`
+  and `glm-4.6` from the registry — the fleet's GLM rows are `glm-5.3`,
+  `glm-5.4` and `glm-5.3-flash`. No other decision changes; P6-1 through
+  P6-5 and P6-7 stand as shipped.
 
 - 0.3 — (2026-12-11, Jay) Two rulings after walking the subscription's real
   quota shape (weekly reset; 5-hour cap inside the week): the escalation cap
